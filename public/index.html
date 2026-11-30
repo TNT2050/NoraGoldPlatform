@@ -25,7 +25,7 @@ h1{font-size:20px;font-weight:800;margin:8px 0 12px}
 .box{width:38%;border-radius:8px;color:#fff;text-align:center;padding:8px 4px;font-variant-numeric:tabular-nums;font-weight:800;font-size:15px;cursor:pointer}
 .box small{display:block;font-size:11px;font-weight:400;opacity:.9}
 .box.b{background:var(--buy)}.box.s{background:var(--sell)}
-.box:active{transform:scale(.97)}
+.box:active{transform:scale(.97)}.box.off{opacity:.32;cursor:not-allowed;filter:grayscale(1)}
 .upd{font-size:12px;color:var(--muted);margin-bottom:6px}
 .notice{background:var(--card);border-right:4px solid var(--gold);border-radius:12px;padding:12px 14px;font-size:13px;line-height:2;margin-bottom:12px}
 .contact{text-align:center;font-size:14px;line-height:2}
@@ -83,6 +83,7 @@ th,td{border:1px solid var(--line);padding:6px;text-align:right}
   <h1>بازار</h1>
   <div class="notice">با سلام خدمت همکاران گرامی<br>معاملات این مجموعه به صورت نقدی و چرخش روزانه طلا و ریال می‌باشد.<br>تایم نهایی ارسال شماره حساب تا ساعت ۱۰:۳۰ صبح می‌باشد.</div>
   <div class="upd" id="upd">در انتظار قیمت…</div>
+  <div class="hint" style="margin:-2px 0 10px">منبع آزمایشی: کانال تلگرام · قیمت مرجع؛ تا تعیین اختلاف، دو سمت برابرند.</div>
   <div id="board"></div>
   <div class="card contact"><b>تماس با نورا گلد</b><br><a href="tel:09382201994">09382201994</a> · <a href="tel:09170222478">09170222478</a></div>
 </section>
@@ -196,23 +197,29 @@ function startStream() {
   es = new EventSource("/api/stream?token=" + encodeURIComponent(token));
   es.onmessage = e => {
     const d = JSON.parse(e.data);
-    lastBoard = d.board;
-    renderBoard(d.at);
+    lastBoard = d.board || {};
+    renderBoard(d.at, d.feed || {});
   };
   es.onerror = () => { $("upd").textContent = "اتصال قطع شد؛ در حال تلاش مجدد…"; };
 }
-function renderBoard(at) {
-  $("upd").textContent = "آخرین بروزرسانی: " + new Date(at).toLocaleTimeString("fa-IR");
-  $("board").innerHTML = SECTIONS.map(s =>
-    `<div class="sec">${s.title}</div>` +
-    s.items.map(it => `<div class="item">
-        <div class="nm">${it.name}</div>
-        <div class="box b" data-id="${it.id}" data-dir="cust_buy"><small>خرید مشتری</small>${Math.round(lastBoard[it.id].buy).toLocaleString("en-US")}</div>
-        <div class="box s" data-id="${it.id}" data-dir="cust_sell"><small>فروش مشتری</small>${Math.round(lastBoard[it.id].sell).toLocaleString("en-US")}</div>
-      </div>`).join("")
-  ).join("");
-}
-$("board").onclick = e => {
+function renderBoard(at, feed) {
+  const fresh=feed.status==="live";
+  const when=at?new Date(at).toLocaleTimeString("fa-IR"):"—";
+  $("upd").textContent=(fresh?"● متصل · ":"○ غیرفعال · ")+(feed.source||"منبع قیمت")+" · "+(feed.message||"در انتظار قیمت")+(at?" · پیام: "+when:"");
+  let out="";
+  for(const section of SECTIONS) {
+    out += '<div class="sec">'+section.title+'</div>';
+    for(const it of section.items) {
+      const q=lastBoard[it.id], usable=!!q&&fresh;
+      const buy=q?Math.round(q.buy).toLocaleString("en-US"):"—";
+      const sell=q?Math.round(q.sell).toLocaleString("en-US"):"—";
+      out += '<div class="item"><div class="nm">'+it.name+'</div>';
+      out += '<div class="box b '+(usable?"":"off")+'" '+(usable?'data-id="'+it.id+'" data-dir="cust_buy"':"")+'><small>خرید مشتری</small>'+buy+'</div>';
+      out += '<div class="box s '+(usable?"":"off")+'" '+(usable?'data-id="'+it.id+'" data-dir="cust_sell"':"")+'><small>فروش مشتری</small>'+sell+'</div></div>';
+    }
+  }
+  $("board").innerHTML=out;
+}$("board").onclick = e => {
   const box = e.target.closest("[data-dir]");
   if (box) openModal(box.dataset.id, box.dataset.dir);
 };
