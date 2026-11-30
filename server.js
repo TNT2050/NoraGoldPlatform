@@ -32,53 +32,33 @@ const SECTIONS = [
 ];
 const ALL = SECTIONS.flatMap(s => s.items);
 
-// ---------- منبع تابلو ----------
-// حالت تست: قیمت‌ها از یک مظنه‌ی شبیه‌سازی‌شده ساخته می‌شوند.
-// حالت واقعی: CLINIC_API_URL را بدهید و toBoard را با پاسخ واقعی کلینیک تطبیق دهید.
-const BASE_RATIO = 0.7147, SPREAD = 0.001;
-let quote = 111165000;
-let board = {}, boardAt = Date.now();
-
-function buildBoard(q) {
-  const base = q * BASE_RATIO, out = {};
-  for (const it of ALL) {
-    const mid = base * it.m;
-    out[it.id] = { buy: Math.round(mid * (1 + SPREAD)), sell: Math.round(mid * (1 - SPREAD)) };
-  }
-  return out;
-}
-
-// TODO: پاسخ واقعی کلینیک را اینجا نگاشت کنید.
-// انتظار: { "melt": {"buy": 79555799, "sell": 79396834}, "g18": {...}, ... } (قیمت هر واحد پایه)
-function toBoard(j) {
-  const out = {};
-  for (const it of ALL) {
-    const v = j[it.id];
-    if (v && Number.isFinite(+v.buy) && Number.isFinite(+v.sell)) out[it.id] = { buy: +v.buy, sell: +v.sell };
-  }
-  if (Object.keys(out).length !== ALL.length) throw new Error("تابلو کامل نیست");
-  return out;
-}
-
-async function pullBoard() {
-  try {
-    if (process.env.CLINIC_API_URL) {
-      const r = await fetch(process.env.CLINIC_API_URL, {
-        headers: { Authorization: `Bearer ${process.env.CLINIC_API_KEY || ""}` },
-      });
-      board = toBoard(await r.json());
-    } else {
-      quote = Math.round(quote * (1 + (Math.random() - 0.5) * 0.0004));
-      board = buildBoard(quote);
-    }
-    boardAt = Date.now();
-  } catch (e) {
-    console.error("board feed:", e.message);      // تابلوی قبلی باقی می‌ماند
-  }
-}
-board = buildBoard(quote);
-setInterval(pullBoard, 1000);
-
+// ---------- منبع تابلو: کانال عمومی تلگرام ----------
+const TELEGRAM_CHANNEL = process.env.TELEGRAM_CHANNEL || "peleh_ahani";
+const FEED_POLL_MS = Math.max(5000, Number(process.env.FEED_POLL_MS) || 10000);
+const FEED_MAX_AGE_MS = Math.max(30000, Number(process.env.FEED_MAX_AGE_MS) || 120000);
+let board = {}, boardAt = 0;
+let feed = { status:"connecting", source:"Telegram @"+TELEGRAM_CHANNEL, message:"در انتظار دریافت قیمت…" };
+function digits(s) { return String(s).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)); }
+function plain(s) { return digits(String(s).replace(/<br\s*\/?>/gi," ").replace(/<[^>]*>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/\s+/g," ").trim()); }
+function matchPrice(t,re) { const m=t.match(re); if(!m)return null; const n=Number(m[1].replace(/[ ,٬]/g,"")); return Number.isFinite(n)&&n>10000?Math.round(n):null; }
+function parsePrices(t) { return {
+melt:matchPrice(t,/(?:آبشده\s*فردایی|آبشده\s*نقدی|مظنه(?:\s*تهران)?)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i),
+g18:matchPrice(t,/(?:گرم\s*(?:طلا|طلای\s*۱۸)|طلا\s*۱۸\s*عیار)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i),
+coin:matchPrice(t,/سکه\s*نقدی\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i)
+}; }
+function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18||prices.coin)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
+const pair=n=>n?{buy:n,sell:n,reference:true}:undefined;
+async function pullBoard() { try {
+const r=await fetch("https://t.me/s/"+encodeURIComponent(TELEGRAM_CHANNEL),{headers:{"User-Agent":"Mozilla/5.0 NoraGoldPriceBoard/1.0","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
+if(!r.ok)throw Error("Telegram HTTP "+r.status);
+const posts=telegramPosts(await r.text()); if(!posts.length)throw Error("پیام قیمت قابل‌خواندن در پیش‌نمایش عمومی پیدا نشد");
+const p=posts[0], age=Date.now()-p.at; if(age < -60000)throw Error("زمان پیام کانال معتبر نیست");
+const next={}; if(p.prices.melt)next.melt=pair(p.prices.melt); if(p.prices.g18)next.g18=pair(p.prices.g18);
+// نگاشت موقت «سکه نقدی» به تمام سکه ۸۶؛ نیازمند تأیید کاربر.
+if(p.prices.coin)next.c86=pair(p.prices.coin); board=next; boardAt=p.at;
+const fresh=age<=FEED_MAX_AGE_MS; feed={status:fresh?"live":"stale",source:"Telegram @"+TELEGRAM_CHANNEL,message:fresh?"قیمت مرجع دریافت شد؛ دو سمت فعلاً برابرند.":"پیام کانال قدیمی است؛ معامله غیرفعال شد.",postAt:p.at,ageMs:Math.max(0,age),instruments:Object.keys(next)};
+} catch(e) { const age=boardAt?Date.now()-boardAt:Infinity, fresh=age<=FEED_MAX_AGE_MS; feed={status:fresh?"live":"offline",source:"Telegram @"+TELEGRAM_CHANNEL,message:fresh?"اتصال موقتاً قطع است؛ آخرین قیمت هنوز معتبر است.":"قیمت تازه دریافت نشد؛ معامله غیرفعال است.",postAt:boardAt||null,ageMs:Number.isFinite(age)?age:null}; console.error("Telegram feed:",e.message); } }
+setInterval(pullBoard,FEED_POLL_MS); pullBoard();
 // ---------- داده ----------
 let db = fs.existsSync(DB_FILE)
   ? JSON.parse(fs.readFileSync(DB_FILE, "utf8"))
@@ -167,7 +147,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && p === "/api/stream") {
     if (!userOf(req)) return json(res, 401, { error: "وارد شوید." });
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-    const send = () => res.write(`data: ${JSON.stringify({ at: boardAt, board })}\n\n`);
+    const send = () => { const age=boardAt?Date.now()-boardAt:Infinity; const f={...feed,status:age<=FEED_MAX_AGE_MS&&feed.status!=="offline"?"live":(boardAt?"stale":"offline"),ageMs:Number.isFinite(age)?age:null}; res.write(`data: ${JSON.stringify({at:boardAt,board,feed:f})}\n\n`); };
     send();
     const t = setInterval(send, 1000);
     req.on("close", () => clearInterval(t));
@@ -191,6 +171,8 @@ const server = http.createServer(async (req, res) => {
       if (!(w > 0)) return json(res, 400, { error: "وزن یا تعداد معتبر نیست." });
 
       const custBuys = b.dir === "cust_buy";           // مشتری از ما می‌خرد (سبز)
+      const age=boardAt?Date.now()-boardAt:Infinity;
+      if(age>FEED_MAX_AGE_MS || !board[it.id]) return json(res,503,{error:"قیمت معتبر و به‌روز برای این قلم موجود نیست؛ معامله ثبت نشد."});
       const cur = board[it.id];
       const unit = (custBuys ? cur.buy : cur.sell) * (it.u || 1);
       if (b.unit && Math.abs(unit - b.unit) / unit > PRICE_LOCK)
