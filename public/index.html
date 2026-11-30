@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0A08">
+<title>نورا گلد</title>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#F3E9D2;--paper:#0B0A08;--card:#17140F;--gold:#D4AF37;--line:#3A3223;--muted:#A69A84;--buy:#2BAE4F;--sell:#E0322E;--debt:#FF6B5E;--credit:#4CD08A}
+:root[data-theme="light"]{--ink:#14120F;--paper:#F6F1E7;--card:#FFFDF8;--gold:#B8912F;--line:#E6DCC8;--muted:#7A7166;--debt:#B3261E;--credit:#1E7A4C}
+*{box-sizing:border-box}
+body{margin:0;font-family:Vazirmatn,Tahoma,sans-serif;background:var(--paper);color:var(--ink);padding:0 0 88px}
+.v{display:none;padding:16px;max-width:520px;margin:auto}
+.v.on{display:block}
+h1{font-size:20px;font-weight:800;margin:8px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.big{font-size:20px;font-variant-numeric:tabular-nums;font-weight:800}
+.pos{color:var(--credit)}.neg{color:var(--debt)}
+.sec{font-size:13px;color:var(--muted);margin:14px 4px 6px;font-weight:600}
+.item{display:flex;align-items:stretch;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;margin-bottom:6px}
+.item .nm{flex:1;display:flex;align-items:center;font-weight:600;font-size:14px;padding:0 4px}
+.box{width:38%;border-radius:8px;color:#fff;text-align:center;padding:8px 4px;font-variant-numeric:tabular-nums;font-weight:800;font-size:15px;cursor:pointer}
+.box small{display:block;font-size:11px;font-weight:400;opacity:.9}
+.box.b{background:var(--buy)}.box.s{background:var(--sell)}
+.box:active{transform:scale(.97)}
+.upd{font-size:12px;color:var(--muted);margin-bottom:6px}
+.notice{background:var(--card);border-right:4px solid var(--gold);border-radius:12px;padding:12px 14px;font-size:13px;line-height:2;margin-bottom:12px}
+.contact{text-align:center;font-size:14px;line-height:2}
+.contact a{color:var(--ink);font-weight:800;text-decoration:none;padding:0 6px;direction:ltr;display:inline-block}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px;background:var(--paper);color:var(--ink)}
+input:focus,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:linear-gradient(180deg,#E6C866,#B8912F);color:#14120F;font:inherit;font-weight:800;font-size:16px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.hint{font-size:12px;color:var(--muted)}
+.err{color:var(--debt);font-size:13px;min-height:18px;margin-top:10px}
+.res{background:var(--paper);color:var(--ink);border:1px solid var(--gold);border-radius:12px;padding:14px;margin-top:12px}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);align-items:flex-end;justify-content:center;z-index:9}
+.modal.on{display:flex}
+.sheet{background:var(--card);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:18px 16px 24px}
+.mh{font-size:16px;font-weight:800;margin-bottom:4px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav[hidden]{display:none}
+nav button{margin:0;border-radius:0;background:none;color:var(--muted);font-size:13px;font-weight:600;padding:12px 4px}
+nav button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--gold)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{border:1px solid var(--line);padding:6px;text-align:right}
+@media print{body *{visibility:hidden}#stmt,#stmt *{visibility:visible}#stmt{position:absolute;left:0;top:0;width:100%}}
+</style>
+</head>
+<body>
+
+<section id="login" class="v on">
+  <h1>ورود به نورا گلد</h1>
+  <label>شماره موبایل</label>
+  <input id="phone" inputmode="tel" placeholder="09121234567">
+  <button id="btnPhone">دریافت کد</button>
+  <div class="err" id="errL"></div>
+</section>
+
+<section id="otp" class="v">
+  <h1>کد تأیید را وارد کنید</h1>
+  <div class="hint" id="otpHint"></div>
+  <label>کد ۶ رقمی</label>
+  <input id="code" inputmode="numeric" maxlength="6">
+  <button id="btnCode">ورود</button>
+  <button class="ghost" id="btnBack">تغییر شماره</button>
+  <div class="err" id="errO"></div>
+</section>
+
+<section id="profile" class="v">
+  <h1>تکمیل پروفایل</h1>
+  <label>نام</label><input id="fn">
+  <label>نام خانوادگی</label><input id="ln">
+  <button id="btnProfile">ثبت نام</button>
+  <div class="err" id="errP"></div>
+</section>
+
+<section id="market" class="v">
+  <h1>بازار</h1>
+  <div class="notice">با سلام خدمت همکاران گرامی<br>معاملات این مجموعه به صورت نقدی و چرخش روزانه طلا و ریال می‌باشد.<br>تایم نهایی ارسال شماره حساب تا ساعت ۱۰:۳۰ صبح می‌باشد.</div>
+  <div class="upd" id="upd">در انتظار قیمت…</div>
+  <div id="board"></div>
+  <div class="card contact"><b>تماس با نورا گلد</b><br><a href="tel:09382201994">09382201994</a> · <a href="tel:09170222478">09170222478</a></div>
+</section>
+
+<section id="hist" class="v">
+  <h1>سوابق و حساب</h1>
+  <div class="card">
+    <div class="row"><span id="balLabel">بدهی تومان</span><b class="big" id="bal">—</b></div>
+    <div class="row"><span id="gLabel">بدهی طلایی</span><b class="big" id="gold">—</b></div>
+  </div>
+  <div class="card list"></div>
+  <button class="ghost" id="exX">نمایش صورت‌حساب (جدول)</button>
+  <button class="ghost" id="exP">چاپ / ذخیره PDF</button>
+  <div id="stmt"></div>
+  <button class="ghost" id="themeBtn">قالب</button>
+  <button class="ghost" id="logout">خروج از حساب</button>
+</section>
+
+<div id="modal" class="modal"><div class="sheet">
+  <div class="mh" id="mTitle"></div>
+  <div class="hint" id="mUnit"></div>
+  <label id="mWLabel">وزن</label>
+  <input id="mW" type="number" step="0.001" value="1" inputmode="decimal">
+  <div class="res"><div>مبلغ کل</div><b id="mTotal" class="big">—</b></div>
+  <button id="mOk">تأیید معامله</button>
+  <button class="ghost" id="mClose">انصراف</button>
+  <div class="err" id="mErr"></div>
+</div></div>
+
+<nav id="nav" hidden>
+  <button data-t="market" class="on">بازار</button>
+  <button data-t="hist">سوابق</button>
+</nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const money = n => Math.round(n).toLocaleString("en-US") + " تومان";
+const SECTIONS = [
+  { title: "آبشده", items: [{ id: "melt", name: "آبشده نقد فردا", unit: "گرم", u: 1 / 4.3318 }] },
+  { title: "آبشده و متفرقه گرمی", items: [{ id: "g18", name: "گرم ۱۸ نقد فردا", unit: "گرم", u: 1 }] },
+  { title: "سکه‌های ۸۶", items: [
+    { id: "c86", name: "تمام سکه ۸۶", unit: "عدد", u: 1 },
+    { id: "h86", name: "نیم سکه ۸۶", unit: "عدد", u: 1 },
+    { id: "q86", name: "ربع سکه ۸۶", unit: "عدد", u: 1 }] },
+  { title: "سکه‌های غیر بانکی", items: [
+    { id: "cg", name: "تمام سکه عادی", unit: "عدد", u: 1 },
+    { id: "hg", name: "نیم سکه عادی", unit: "عدد", u: 1 },
+    { id: "qg", name: "ربع سکه عادی", unit: "عدد", u: 1 }] },
+];
+const ALL = SECTIONS.flatMap(s => s.items);
+let token = localStorage.getItem("ng_token") || "";
+let me = null, phone = "", lastBoard = null, es = null, pending = null, trades = [];
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    method: opts.method || "GET",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "خطا در ارتباط با سرور");
+  return j;
+}
+
+function show(id) {
+  document.querySelectorAll(".v").forEach(s => s.classList.toggle("on", s.id === id));
+  $("nav").hidden = !["market", "hist"].includes(id);
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t === id));
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  show(b.dataset.t);
+  if (b.dataset.t === "hist") loadHist();
+});
+
+// ---------- ورود ----------
+$("btnPhone").onclick = async () => {
+  phone = $("phone").value.trim(); $("errL").textContent = "";
+  try {
+    await api("/api/otp/request", { method: "POST", body: { phone } });
+    $("otpHint").textContent = "کد به " + phone + " ارسال شد.";
+    show("otp");
+  } catch (e) { $("errL").textContent = e.message; }
+};
+$("btnBack").onclick = () => show("login");
+$("btnCode").onclick = async () => {
+  $("errO").textContent = "";
+  try {
+    const j = await api("/api/otp/verify", { method: "POST", body: { phone, code: $("code").value.trim() } });
+    token = j.token; localStorage.setItem("ng_token", token);
+    me = j.user; afterLogin();
+  } catch (e) { $("errO").textContent = e.message; }
+};
+$("btnProfile").onclick = async () => {
+  $("errP").textContent = "";
+  try {
+    me = await api("/api/me", { method: "PUT", body: { firstName: $("fn").value.trim(), lastName: $("ln").value.trim() } });
+    enterApp();
+  } catch (e) { $("errP").textContent = e.message; }
+};
+function afterLogin() { if (!me.firstName || !me.lastName) return show("profile"); enterApp(); }
+function enterApp() { show("market"); startStream(); }
+$("logout").onclick = () => {
+  localStorage.removeItem("ng_token"); token = ""; me = null;
+  if (es) es.close();
+  $("phone").value = ""; $("code").value = ""; show("login");
+};
+
+// ---------- تابلوی زنده ----------
+function startStream() {
+  if (es) es.close();
+  es = new EventSource("/api/stream?token=" + encodeURIComponent(token));
+  es.onmessage = e => {
+    const d = JSON.parse(e.data);
+    lastBoard = d.board;
+    renderBoard(d.at);
+  };
+  es.onerror = () => { $("upd").textContent = "اتصال قطع شد؛ در حال تلاش مجدد…"; };
+}
+function renderBoard(at) {
+  $("upd").textContent = "آخرین بروزرسانی: " + new Date(at).toLocaleTimeString("fa-IR");
+  $("board").innerHTML = SECTIONS.map(s =>
+    `<div class="sec">${s.title}</div>` +
+    s.items.map(it => `<div class="item">
+        <div class="nm">${it.name}</div>
+        <div class="box b" data-id="${it.id}" data-dir="cust_buy"><small>خرید مشتری</small>${Math.round(lastBoard[it.id].buy).toLocaleString("en-US")}</div>
+        <div class="box s" data-id="${it.id}" data-dir="cust_sell"><small>فروش مشتری</small>${Math.round(lastBoard[it.id].sell).toLocaleString("en-US")}</div>
+      </div>`).join("")
+  ).join("");
+}
+$("board").onclick = e => {
+  const box = e.target.closest("[data-dir]");
+  if (box) openModal(box.dataset.id, box.dataset.dir);
+};
+
+// ---------- کادر معامله ----------
+function openModal(id, dir) {
+  if (!me || !me.firstName || !me.lastName) return alert("ابتدا وارد شوید و پروفایل را کامل کنید.");
+  const it = ALL.find(x => x.id === id);
+  const unit = lastBoard[id][dir === "cust_buy" ? "buy" : "sell"] * (it.u || 1);
+  pending = { id, dir, unit, it };
+  $("mTitle").textContent = `${it.name} · ${dir === "cust_buy" ? "خرید مشتری (سبز)" : "فروش مشتری (قرمز)"}`;
+  $("mUnit").textContent = `قیمت هر ${it.unit}: ${money(unit)}`;
+  $("mWLabel").textContent = it.unit === "عدد" ? "تعداد سکه" : `وزن (${it.unit})`;
+  $("mW").value = 1; $("mErr").textContent = "";
+  calcModal();
+  $("modal").classList.add("on");
+}
+function calcModal() {
+  if (pending) $("mTotal").textContent = money((+$("mW").value || 0) * pending.unit);
+}
+$("mW").oninput = calcModal;
+$("mClose").onclick = () => $("modal").classList.remove("on");
+$("mOk").onclick = async () => {
+  $("mErr").textContent = "";
+  try {
+    const t = await api("/api/trades", { method: "POST", body: { item: pending.id, dir: pending.dir, weight: +$("mW").value, unit: pending.unit } });
+    $("modal").classList.remove("on");
+    alert(`ثبت شد: ${t.item} · ${t.weight} ${t.wu} = ${money(t.total)}`);
+    await refreshMe();
+  } catch (e) { $("mErr").textContent = e.message; }
+};
+
+// ---------- حساب و سوابق ----------
+async function refreshMe() {
+  me = await api("/api/me");
+  const b = me.balance, g = me.gold;
+  $("balLabel").textContent = b === 0 ? "تسویه تومان" : b > 0 ? "بدهی تومان" : "طلبکاری تومان";
+  $("bal").textContent = money(Math.abs(b));
+  $("bal").className = "big " + (b > 0 ? "neg" : b < 0 ? "pos" : "");
+  $("gLabel").textContent = g === 0 ? "تسویه طلایی" : g > 0 ? "بدهی طلایی" : "طلبکاری طلایی";
+  $("gold").textContent = Math.abs(g).toFixed(3) + " گرم";
+  $("gold").className = "big " + (g > 0 ? "neg" : g < 0 ? "pos" : "");
+}
+async function loadHist() {
+  try {
+    await refreshMe();
+    trades = await api("/api/trades");
+    document.querySelector("#hist .list").innerHTML = trades.length
+      ? trades.map(t => `<div class="row"><span>${t.item} : ${t.dirLabel}<div class="hint">${t.weight} ${t.wu || "گرم"} · ${money(t.unit)} · ${new Date(t.at).toLocaleString("fa-IR")}</div></span><b>${money(t.total)}</b></div>`).join("")
+      : `<div class="hint">هنوز معامله‌ای ثبت نشده است.</div>`;
+  } catch (e) { alert(e.message); }
+}
+
+// ---------- صورت‌حساب ----------
+const fmtN = n => Number(n).toLocaleString("en-US", { maximumFractionDigits: 3 });
+$("exX").onclick = async () => {
+  try {
+    await refreshMe();
+    const rows = trades.slice().reverse().map(t => [new Date(t.at).toLocaleString("fa-IR"), t.item, t.dirLabel, `${t.weight} ${t.wu || ""}`, fmtN(Math.round(t.unit)), fmtN(t.total)]);
+    const b = me.balance, g = me.gold;
+    const sum = [
+      [b === 0 ? "تسویه تومانی" : b > 0 ? "بدهکار تومانی" : "طلبکار تومانی", fmtN(Math.abs(b)) + " تومان"],
+      [g === 0 ? "تسویه طلایی" : g > 0 ? "بدهکار طلایی" : "طلبکار طلایی", Math.abs(g).toFixed(3) + " گرم"],
+    ];
+    const head = ["تاریخ", "قلم", "جهت", "وزن/تعداد", "قیمت واحد", "مبلغ"];
+    const all = [head, ...rows, [], ...sum];
+    $("stmt").innerHTML = `<div class="card"><div class="hint">برای ذخیره‌ی PDF از دکمه‌ی چاپ استفاده کنید.</div><div style="overflow-x:auto"><table>${
+      all.map((r, i) => `<tr>${r.map(c => i === 0 ? `<th>${c}</th>` : `<td>${c ?? ""}</td>`).join("")}</tr>`).join("")
+    }</table></div></div>`;
+    $("stmt").scrollIntoView({ behavior: "smooth" });
+  } catch (e) { alert(e.message); }
+};
+$("exP").onclick = async () => {
+  await $("exX").onclick();
+  setTimeout(() => window.print(), 300);
+};
+
+// ---------- قالب ----------
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("ng_theme", t);
+  $("themeBtn").textContent = t === "light" ? "قالب: روشن (به تیره تغییر بده)" : "قالب: تیره (به روشن تغییر بده)";
+}
+$("themeBtn").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+applyTheme(localStorage.getItem("ng_theme") || "dark");
+
+// ---------- شروع ----------
+(async () => {
+  if (token) {
+    try { me = await api("/api/me"); return afterLogin(); }
+    catch { localStorage.removeItem("ng_token"); token = ""; }
+  }
+  show("login");
+})();
+</script>
+</body>
+</html>
