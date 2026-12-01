@@ -222,7 +222,7 @@ function openModal(id, dir) {
   const it = ALL.find(x => x.id === id);
   const unit = lastBoard[id][dir === "cust_buy" ? "buy" : "sell"] * (it.u || 1);
   pending = { id, dir, unit, it };
-  $("mTitle").textContent = `${it.name} · ${dir === "cust_buy" ? "خرید مشتری (سبز)" : "فروش مشتری (قرمز)"}`;
+  $("mTitle").textContent = `${it.name} · ${dir === "cust_buy" ? "خرید" : "فروش"}`;
   $("mUnit").textContent = `قیمت هر ${it.unit}: ${money(unit)}`;
   $("mWLabel").textContent = it.unit === "عدد" ? "تعداد سکه" : `وزن (${it.unit})`;
   $("mW").value = 1; $("mErr").textContent = "";
