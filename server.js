@@ -37,7 +37,7 @@ function parsePrices(t) { return {
 melt:matchPrice(t,/(?:آبشده\s*فردایی|آبشده\s*نقدی|مظنه(?:\s*تهران)?)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i),
 g18:matchPrice(t,/(?:گرم\s*(?:طلا|طلای\s*۱۸)|طلا\s*۱۸\s*عیار)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i)
 }; }
-function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18||prices.coin)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
+function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
 const pair=n=>n?{buy:n,sell:n,reference:true}:undefined;
 // Server-only rate normalization and customer pricing.
 const ADJUST = { melt: 0.0032, g18: 0.0019 };
