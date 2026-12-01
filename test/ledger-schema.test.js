@@ -13,6 +13,7 @@ test("PostgreSQL preview migration defines the financial core", () => {
     "app_users",
     "price_snapshots",
     "trades",
+    "ledger_accounts",
     "ledger_entries",
     "audit_events",
     "idempotency_keys"
@@ -23,6 +24,7 @@ test("PostgreSQL preview migration defines the financial core", () => {
 
 test("trade creation is idempotent and ledger records are append-only", () => {
   assert.match(sql, /unique\s*\(customer_phone,\s*request_key\)/);
+  assert.match(sql, /account_id\\s+uuid not null references ledger_accounts\\(id\\)/);
   assert.match(sql, /before update or delete on ledger_entries/);
   assert.match(sql, /before update or delete on audit_events/);
   assert.match(sql, /financial ledger and audit records are append-only/);
