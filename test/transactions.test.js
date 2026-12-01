@@ -2,6 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const net = require("node:net");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 
 async function freePort() {
   const s = net.createServer();
@@ -13,6 +16,7 @@ async function freePort() {
 
 test("only configured owner can approve; pending trades do not change balances", { timeout: 30000 }, async () => {
   const port = await freePort();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "nora-gold-test-"));
   const child = spawn(process.execPath, ["server.js"], {
     cwd: process.cwd(),
     env: {
@@ -20,6 +24,7 @@ test("only configured owner can approve; pending trades do not change balances",
       NODE_ENV: "test",
       RAILWAY_ENVIRONMENT_NAME: "test",
       PORT: String(port),
+      DATA_FILE: path.join(dataDir, "data.json"),
       TEST_OTP: "123456",
       TEST_FEED_JSON: JSON.stringify({ melt: 100000000, g18: 25000000 }),
       ADMIN_PHONE: "09111111111",
