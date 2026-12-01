@@ -41,4 +41,5 @@ test("financial values use exact numeric columns and positive trade amounts", ()
   assert.match(sql, /total_irr\s+numeric\(/);
   assert.match(sql, /weight\s+numeric\(/);
   assert.match(sql, /check\s*\(total_irr > 0\)/);
+  assert.match(sql, /gold_quantity_grams\s+numeric\(/);
 });
