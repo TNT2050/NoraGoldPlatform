@@ -125,7 +125,21 @@ test("production OTP endpoint stays closed until a real SMS adapter exists", asy
     stdio: ["ignore", "ignore", "ignore"],
   });
   const base = `http://127.0.0.1:${port}`;
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", chunk => { stderr += chunk; });
   try {
+    let serverReady = false;
+    for (let i = 0; i < 80; i++) {
+      try {
+        const health = await fetch(base + "/api/board");
+        if (health.ok) { serverReady = true; break; }
+      } catch {}
+      if (child.exitCode !== null) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(serverReady, true, "production test server did not start: " + stderr);
+
     let result;
     for (let i = 0; i < 80; i++) {
       try {
