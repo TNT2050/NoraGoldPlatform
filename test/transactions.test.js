@@ -112,12 +112,14 @@ test("only configured owner can approve; pending trades do not change balances",
       new Promise(resolve => child.once("exit", resolve)),
       new Promise(resolve => setTimeout(resolve, 1500)),
     ]);
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
 
 test("production OTP endpoint stays closed until a real SMS adapter exists", { timeout: 20000 }, async () => {
   const port = await freePort();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "nora-gold-test-"));
   const child = spawn(process.execPath, ["server.js"], {
     cwd: process.cwd(),
     env: {
@@ -125,6 +127,7 @@ test("production OTP endpoint stays closed until a real SMS adapter exists", { t
       NODE_ENV: "production",
       RAILWAY_ENVIRONMENT_NAME: "production",
       PORT: String(port),
+      DATA_FILE: path.join(dataDir, "data.json"),
       SMS_API_KEY: "",
       TEST_OTP: "",
     },
@@ -170,5 +173,6 @@ test("production OTP endpoint stays closed until a real SMS adapter exists", { t
       new Promise(resolve => child.once("exit", resolve)),
       new Promise(resolve => setTimeout(resolve, 1500)),
     ]);
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
