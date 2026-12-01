@@ -27,6 +27,6 @@ jobs:
       - name: Check server JavaScript syntax
         run: node --check server.js
       - name: Check browser JavaScript syntax
-        run: sed -n '/<script>/,/<\\/script>/p' public/index.html | sed '1d;$d' > /tmp/client.js && node --check /tmp/client.js
+        run: sed -n '/<script>/,/<\/script>/p' public/index.html | sed '1d;$d' > /tmp/client.js && node --check /tmp/client.js
       - name: Ensure public demo page is unchanged
         run: git diff --exit-code origin/main...HEAD -- docs/index.html
