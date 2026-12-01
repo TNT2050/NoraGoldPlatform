@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS trades (
   weight             numeric(24, 8) NOT NULL CHECK (weight > 0),
   unit_price_irr     numeric(24, 8) NOT NULL CHECK (unit_price_irr > 0),
   total_irr          numeric(24, 0) NOT NULL CHECK (total_irr > 0),
+  gold_quantity_grams numeric(24, 8) NOT NULL CHECK (gold_quantity_grams > 0),
   price_snapshot_id  uuid REFERENCES price_snapshots(id),
   price_multiplier   numeric(18, 8) NOT NULL DEFAULT 1 CHECK (price_multiplier > 0),
   request_key        uuid NOT NULL,
@@ -113,6 +114,127 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   created_at         timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (scope, request_key)
 );
+
+
+
+-- Atomic approval: the caller supplies a server-validated current unit price
+-- and its persisted price snapshot. All financial effects commit together.
+CREATE OR REPLACE FUNCTION approve_nora_trade(
+  p_trade_id uuid,
+  p_admin_phone varchar,
+  p_current_unit numeric,
+  p_price_snapshot_id uuid,
+  p_max_price_age_seconds integer DEFAULT 120
+)
+RETURNS trades
+LANGUAGE plpgsql
+AS $
+DECLARE
+  v_trade trades%ROWTYPE;
+  v_admin app_users%ROWTYPE;
+  v_snapshot price_snapshots%ROWTYPE;
+  v_expected_unit numeric(24, 8);
+  v_total numeric(24, 0);
+  v_cash_sign numeric(1,0);
+  v_gold_sign numeric(1,0);
+  v_customer_cash uuid;
+  v_customer_gold uuid;
+  v_house_cash uuid;
+  v_house_gold uuid;
+  v_now timestamptz := clock_timestamp();
+BEGIN
+  SELECT * INTO v_admin
+    FROM app_users
+   WHERE phone = p_admin_phone
+   FOR SHARE;
+  IF NOT FOUND OR v_admin.role <> 'admin' THEN
+    RAISE EXCEPTION 'admin authorization required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_trade
+    FROM trades
+   WHERE id = p_trade_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'trade not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_trade.status <> 'pending' THEN
+    RAISE EXCEPTION 'trade is not pending' USING ERRCODE = '40001';
+  END IF;
+
+  SELECT * INTO v_snapshot
+    FROM price_snapshots
+   WHERE id = p_price_snapshot_id
+     AND instrument = v_trade.instrument
+   FOR SHARE;
+  IF NOT FOUND
+     OR v_snapshot.captured_at < v_now - make_interval(secs => p_max_price_age_seconds)
+     OR v_snapshot.source_message_at < v_now - make_interval(secs => p_max_price_age_seconds)
+     OR v_snapshot.source_message_at > v_now + interval '60 seconds' THEN
+    RAISE EXCEPTION 'fresh price snapshot required' USING ERRCODE = '22023';
+  END IF;
+
+  v_expected_unit := round(
+    (CASE WHEN v_trade.direction = 'cust_buy'
+      THEN v_snapshot.customer_buy ELSE v_snapshot.customer_sell END)
+    * v_trade.price_multiplier
+  );
+  IF p_current_unit IS DISTINCT FROM v_expected_unit THEN
+    RAISE EXCEPTION 'approved unit does not match persisted snapshot' USING ERRCODE = '22023';
+  END IF;
+  IF abs(p_current_unit - v_trade.unit_price_irr) / v_trade.unit_price_irr > 0.005 THEN
+    RAISE EXCEPTION 'price moved beyond approval threshold' USING ERRCODE = '40001';
+  END IF;
+
+  v_total := round(v_trade.weight * p_current_unit);
+  v_cash_sign := CASE WHEN v_trade.direction = 'cust_buy' THEN 1 ELSE -1 END;
+  v_gold_sign := -v_cash_sign;
+
+  INSERT INTO ledger_accounts(id, account_code, owner_phone, asset, is_system)
+  VALUES
+    (gen_random_uuid(), 'CUSTOMER:' || v_trade.customer_phone || ':IRR', v_trade.customer_phone, 'IRR', false),
+    (gen_random_uuid(), 'CUSTOMER:' || v_trade.customer_phone || ':GOLD_GRAM', v_trade.customer_phone, 'GOLD_GRAM', false),
+    (gen_random_uuid(), 'NORA:TREASURY:IRR', NULL, 'IRR', true),
+    (gen_random_uuid(), 'NORA:TREASURY:GOLD_GRAM', NULL, 'GOLD_GRAM', true)
+  ON CONFLICT (account_code) DO NOTHING;
+
+  SELECT id INTO STRICT v_customer_cash FROM ledger_accounts
+   WHERE account_code = 'CUSTOMER:' || v_trade.customer_phone || ':IRR';
+  SELECT id INTO STRICT v_customer_gold FROM ledger_accounts
+   WHERE account_code = 'CUSTOMER:' || v_trade.customer_phone || ':GOLD_GRAM';
+  SELECT id INTO STRICT v_house_cash FROM ledger_accounts
+   WHERE account_code = 'NORA:TREASURY:IRR';
+  SELECT id INTO STRICT v_house_gold FROM ledger_accounts
+   WHERE account_code = 'NORA:TREASURY:GOLD_GRAM';
+
+  INSERT INTO ledger_entries(id, trade_id, entry_kind, account_id, asset, amount, created_by)
+  VALUES
+    (gen_random_uuid(), v_trade.id, 'trade_cash', v_customer_cash, 'IRR', v_cash_sign * v_total, p_admin_phone),
+    (gen_random_uuid(), v_trade.id, 'trade_cash', v_house_cash, 'IRR', -v_cash_sign * v_total, p_admin_phone),
+    (gen_random_uuid(), v_trade.id, 'trade_gold', v_customer_gold, 'GOLD_GRAM', v_gold_sign * v_trade.gold_quantity_grams, p_admin_phone),
+    (gen_random_uuid(), v_trade.id, 'trade_gold', v_house_gold, 'GOLD_GRAM', -v_gold_sign * v_trade.gold_quantity_grams, p_admin_phone);
+
+  UPDATE trades
+     SET status = 'approved',
+         unit_price_irr = p_current_unit,
+         total_irr = v_total,
+         price_snapshot_id = p_price_snapshot_id,
+         approved_at = v_now,
+         approved_by = p_admin_phone
+   WHERE id = v_trade.id
+   RETURNING * INTO v_trade;
+
+  INSERT INTO audit_events(id, actor_phone, action, entity_type, entity_id, details)
+  VALUES (
+    gen_random_uuid(), p_admin_phone, 'approved', 'trade', v_trade.id,
+    jsonb_build_object('unitPrice', p_current_unit, 'totalIrr', v_total,
+                       'priceSnapshotId', p_price_snapshot_id,
+                       'goldQuantityGrams', v_trade.gold_quantity_grams)
+  );
+
+  RETURN v_trade;
+END;
+$;
 
 -- Prevent edits/deletes to posted ledger and audit rows. Corrections must be
 -- represented by new reversal rows/events inside a controlled DB transaction.
