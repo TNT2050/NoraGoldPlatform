@@ -236,6 +236,76 @@ BEGIN
 END;
 $nora$;
 
+-- Reverse an approved trade with compensating entries; never edit posted rows.
+CREATE OR REPLACE FUNCTION reverse_nora_trade(
+  p_trade_id uuid,
+  p_admin_phone varchar,
+  p_reason text
+)
+RETURNS trades
+LANGUAGE plpgsql
+AS $reverse$
+DECLARE
+  v_trade trades%ROWTYPE;
+  v_admin app_users%ROWTYPE;
+  v_entry ledger_entries%ROWTYPE;
+  v_count integer := 0;
+BEGIN
+  SELECT * INTO v_admin
+    FROM app_users
+   WHERE phone = p_admin_phone
+   FOR SHARE;
+  IF NOT FOUND OR v_admin.role <> 'admin' THEN
+    RAISE EXCEPTION 'admin authorization required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_trade
+    FROM trades
+   WHERE id = p_trade_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'trade not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_trade.status <> 'approved' THEN
+    RAISE EXCEPTION 'only approved trades can be reversed' USING ERRCODE = '40001';
+  END IF;
+
+  FOR v_entry IN
+    SELECT * FROM ledger_entries
+     WHERE trade_id = v_trade.id
+       AND entry_kind IN ('trade_cash', 'trade_gold')
+     FOR SHARE
+  LOOP
+    INSERT INTO ledger_entries(
+      id, trade_id, entry_kind, account_id, asset, amount, created_by
+    ) VALUES (
+      gen_random_uuid(), v_trade.id,
+      CASE WHEN v_entry.asset = 'IRR' THEN 'reversal_cash' ELSE 'reversal_gold' END,
+      v_entry.account_id, v_entry.asset, -v_entry.amount, p_admin_phone
+    );
+    v_count := v_count + 1;
+  END LOOP;
+
+  IF v_count <> 4 THEN
+    RAISE EXCEPTION 'expected four original ledger entries; found %', v_count;
+  END IF;
+
+  UPDATE trades
+     SET status = 'cancelled'
+   WHERE id = v_trade.id
+   RETURNING * INTO v_trade;
+
+  INSERT INTO audit_events(id, actor_phone, action, entity_type, entity_id, details)
+  VALUES (
+    gen_random_uuid(), p_admin_phone, 'reversed', 'trade', v_trade.id,
+    jsonb_build_object('reason', left(coalesce(p_reason, ''), 500),
+                       'reversalEntries', v_count)
+  );
+
+  RETURN v_trade;
+END;
+$reverse$;
+
 -- Prevent edits/deletes to posted ledger and audit rows. Corrections must be
 -- represented by new reversal rows/events inside a controlled DB transaction.
 CREATE OR REPLACE FUNCTION prevent_financial_record_mutation()
