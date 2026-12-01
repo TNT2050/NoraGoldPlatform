@@ -33,7 +33,9 @@ jobs:
         run: node --check server.js
       - name: Check browser JavaScript syntax
         run: sed -n '/<script>/,/<\/script>/p' public/index.html | sed '1d;$d' > /tmp/client.js && node --check /tmp/client.js
+      - name: Install Node dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run transaction authorization integration tests
-        run: npm test
+        run: timeout 60s npm test
       - name: Ensure public demo page is unchanged
         run: git diff --exit-code origin/main...HEAD -- docs/index.html
