@@ -5,6 +5,7 @@ on:
       - transactions-preview
     paths:
       - "server.js"
+      - "public/index.html"
       - "docs/TRANSACTIONS-PREVIEW.md"
       - ".github/workflows/transactions-preview-check.yml"
   pull_request:
@@ -18,10 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Check server JavaScript syntax
         run: node --check server.js
+      - name: Check browser JavaScript syntax
+        run: sed -n '/<script>/,/<\\/script>/p' public/index.html | sed '1d;$d' > /tmp/client.js && node --check /tmp/client.js
       - name: Ensure public demo page is unchanged
         run: git diff --exit-code origin/main...HEAD -- docs/index.html
