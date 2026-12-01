@@ -1,0 +1,46 @@
+name: PostgreSQL ledger integration
+on:
+  push:
+    branches:
+      - transactions-preview
+    paths:
+      - "migrations/**"
+      - "test/postgres-ledger.integration.sql"
+      - ".github/workflows/postgres-ledger-integration.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "migrations/**"
+      - "test/postgres-ledger.integration.sql"
+      - ".github/workflows/postgres-ledger-integration.yml"
+
+jobs:
+  postgres-ledger:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nora_test
+          POSTGRES_PASSWORD: nora_test
+          POSTGRES_DB: nora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nora_test -d nora_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply migration to isolated CI database
+        env:
+          PGPASSWORD: nora_test
+        run: psql -h 127.0.0.1 -U nora_test -d nora_test -v ON_ERROR_STOP=1 -f migrations/001_initial_ledger.sql
+      - name: Run real PostgreSQL ledger integration assertions
+        env:
+          PGPASSWORD: nora_test
+        run: psql -h 127.0.0.1 -U nora_test -d nora_test -v ON_ERROR_STOP=1 -f test/postgres-ledger.integration.sql

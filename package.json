@@ -4,9 +4,13 @@
   "private": true,
   "description": "Nora Gold trading platform",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "8.16.3"
   }
 }

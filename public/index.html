@@ -88,6 +88,13 @@ th,td{border:1px solid var(--line);padding:6px;text-align:right}
   <div class="card contact"><b>تماس با نورا گلد</b><br><a href="tel:09382201994">09382201994</a> · <a href="tel:09170222478">09170222478</a></div>
 </section>
 
+<section id="admin" class="v">
+  <h1>مدیریت معاملات</h1>
+  <div class="hint">فقط مدیر می‌تواند معامله را تأیید یا رد کند. مانده حساب پس از تأیید تغییر می‌کند.</div>
+  <button class="ghost" id="refreshAdmin">به‌روزرسانی فهرست</button>
+  <div id="adminQueue" class="card list"></div>
+</section>
+
 <section id="hist" class="v">
   <h1>سوابق و حساب</h1>
   <div class="card">
@@ -116,6 +123,7 @@ th,td{border:1px solid var(--line);padding:6px;text-align:right}
 <nav id="nav" hidden>
   <button data-t="market" class="on">بازار</button>
   <button data-t="hist">سوابق</button>
+  <button data-t="admin" id="adminTab" hidden>مدیریت</button>
 </nav>
 
 <script>
@@ -142,12 +150,13 @@ async function api(path, opts = {}) {
 
 function show(id) {
   document.querySelectorAll(".v").forEach(s => s.classList.toggle("on", s.id === id));
-  $("nav").hidden = !["market", "hist"].includes(id);
+  $("nav").hidden = !["market", "hist", "admin"].includes(id);
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t === id));
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   show(b.dataset.t);
   if (b.dataset.t === "hist") loadHist();
+  if (b.dataset.t === "admin") loadAdmin();
 });
 
 // ---------- ورود ----------
@@ -176,7 +185,7 @@ $("btnProfile").onclick = async () => {
   } catch (e) { $("errP").textContent = e.message; }
 };
 function afterLogin() { if (!me.firstName || !me.lastName) return show("profile"); enterApp(); }
-function enterApp() { show("market"); startStream(); }
+function enterApp() { $("adminTab").hidden = !me || me.role !== "admin"; show("market"); startStream(); }
 $("logout").onclick = () => {
   localStorage.removeItem("ng_token"); token = ""; me = null;
   if (es) es.close();
@@ -239,7 +248,7 @@ $("mOk").onclick = async () => {
   try {
     const t = await api("/api/trades", { method: "POST", body: { item: pending.id, dir: pending.dir, weight: +$("mW").value, unit: pending.unit } });
     $("modal").classList.remove("on");
-    alert(`ثبت شد: ${t.item} · ${t.weight} ${t.wu} = ${money(t.total)}`);
+    alert(`درخواست ثبت شد و برای تأیید مدیر ارسال گردید: ${t.item} · ${t.weight} ${t.wu} · مبلغ برآوردی ${money(t.totalEstimate)}`);
     await refreshMe();
   } catch (e) { $("mErr").textContent = e.message; }
 };
@@ -260,17 +269,36 @@ async function loadHist() {
     await refreshMe();
     trades = await api("/api/trades");
     document.querySelector("#hist .list").innerHTML = trades.length
-      ? trades.map(t => `<div class="row"><span>${t.item} : ${t.dirLabel}<div class="hint">${t.weight} ${t.wu || "گرم"} · ${money(t.unit)} · ${new Date(t.at).toLocaleString("fa-IR")}</div></span><b>${money(t.total)}</b></div>`).join("")
+      ? trades.map(t => `<div class="row"><span>${t.item} : ${t.dirLabel}<div class="hint">${t.weight} ${t.wu || "گرم"} · ${money(t.unit)} · ${new Date(t.at).toLocaleString("fa-IR")} · ${t.status === "approved" ? "تأییدشده" : t.status === "rejected" ? "ردشده" : "در انتظار تأیید"}</div></span><b>${money(t.total ?? t.totalEstimate)}</b></div>`).join("")
       : `<div class="hint">هنوز معامله‌ای ثبت نشده است.</div>`;
   } catch (e) { alert(e.message); }
 }
+
+// ---------- پنل مدیر ----------
+async function loadAdmin() {
+  if (!me || me.role !== "admin") return show("market");
+  try {
+    const rows = await api("/api/trades");
+    const pendingRows = rows.filter(t => t.status === "pending");
+    $("adminQueue").innerHTML = pendingRows.length ? pendingRows.map(t => '<div class="row" style="display:block"><b>'+t.item+' · '+t.dirLabel+'</b><div class="hint">مشتری: '+t.phone+' · '+t.weight+' '+t.wu+' · نرخ: '+money(t.unit)+' · مبلغ برآوردی: '+money(t.totalEstimate)+'<br>'+new Date(t.at).toLocaleString("fa-IR")+'</div><div style="display:flex;gap:8px"><button data-admin-action="approve" data-id="'+t.id+'">تأیید و اعمال در حساب</button><button class="ghost" data-admin-action="reject" data-id="'+t.id+'">رد درخواست</button></div></div>').join("") : '<div class="hint">درخواست در انتظار تأیید وجود ندارد.</div>';
+  } catch (e) { $("adminQueue").textContent = e.message; }
+}
+$("refreshAdmin").onclick = loadAdmin;
+$("adminQueue").onclick = async e => {
+  const b = e.target.closest("[data-admin-action]"); if (!b) return;
+  const action = b.dataset.adminAction, id = b.dataset.id;
+  if (!confirm(action === "approve" ? "معامله تأیید و مانده حساب مشتری اعمال شود؟" : "این درخواست رد شود؟")) return;
+  b.disabled = true;
+  try { await api("/api/trades/" + encodeURIComponent(id) + "/" + action, { method: "POST", body: {} }); await loadAdmin(); }
+  catch (err) { alert(err.message); b.disabled = false; }
+};
 
 // ---------- صورت‌حساب ----------
 const fmtN = n => Number(n).toLocaleString("en-US", { maximumFractionDigits: 3 });
 $("exX").onclick = async () => {
   try {
     await refreshMe();
-    const rows = trades.slice().reverse().map(t => [new Date(t.at).toLocaleString("fa-IR"), t.item, t.dirLabel, `${t.weight} ${t.wu || ""}`, fmtN(Math.round(t.unit)), fmtN(t.total)]);
+    const rows = trades.filter(t => t.status === "approved").slice().reverse().map(t => [new Date(t.approvedAt || t.at).toLocaleString("fa-IR"), t.item, t.dirLabel, `${t.weight} ${t.wu || ""}`, fmtN(Math.round(t.unit)), fmtN(t.total)]);
     const b = me.balance, g = me.gold;
     const sum = [
       [b === 0 ? "تسویه تومانی" : b > 0 ? "بدهکار تومانی" : "طلبکار تومانی", fmtN(Math.abs(b)) + " تومان"],

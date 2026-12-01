@@ -9,7 +9,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
-const DB_FILE = path.join(__dirname, "data.json");
+const DB_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const RATE = 4.3318;                  // مظنه ÷ این عدد = نرخ هر گرم ۷۵۰
 const OTP_TTL = 120 * 1000;
 const OTP_COOLDOWN = 60 * 1000;
@@ -30,6 +30,7 @@ const FEED_POLL_MS = Math.max(5000, Number(process.env.FEED_POLL_MS) || 10000);
 const FEED_MAX_AGE_MS = Math.max(30000, Number(process.env.FEED_MAX_AGE_MS) || 120000);
 let board = {}, boardAt = 0;
 let feed = { status:"connecting", source:"Telegram @"+TELEGRAM_CHANNEL, message:"در انتظار دریافت قیمت…" };
+
 function digits(s) { return String(s).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)); }
 function plain(s) { return digits(String(s).replace(/<br\s*\/?>/gi," ").replace(/<[^>]*>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/\s+/g," ").trim()); }
 function matchPrice(t,re) { const m=t.match(re); if(!m)return null; const n=Number(m[1].replace(/[ ,٬]/g,"")); return Number.isFinite(n)&&n>10000?Math.round(n):null; }
@@ -39,6 +40,15 @@ g18:matchPrice(t,/(?:گرم\s*(?:طلا|طلای\s*۱۸)|طلا\s*۱۸\s*عیا�
 }; }
 function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
 const pair=n=>n?{buy:n,sell:n,reference:true}:undefined;
+// Deterministic feed fixture is available only to automated tests; it is ignored in production.
+const TEST_FEED = process.env.NODE_ENV === "test" ? process.env.TEST_FEED_JSON : "";
+if (TEST_FEED) {
+  const fixture = JSON.parse(TEST_FEED);
+  board = {};
+  for (const id of ["melt", "g18"]) if (Number.isFinite(Number(fixture[id])) && Number(fixture[id]) > 10000) board[id] = pair(Number(fixture[id]));
+  boardAt = Date.now();
+  feed = { status:"live", source:"test-fixture", message:"قیمت آزمایشی معتبر است.", postAt:boardAt, ageMs:0, instruments:Object.keys(board) };
+}
 // Server-only rate normalization and customer pricing.
 const ADJUST = { melt: 0.0032, g18: 0.0019 };
 const customerPrices = (id, raw) => {
@@ -63,11 +73,15 @@ const next={}; if(p.prices.melt)next.melt=pair(p.prices.melt); if(p.prices.g18)n
 board=next; boardAt=p.at;
 const fresh=age<=FEED_MAX_AGE_MS; feed={status:fresh?"live":"stale",source:"Telegram @"+TELEGRAM_CHANNEL,message:fresh?"قیمت مرجع دریافت شد؛ دو سمت فعلاً برابرند.":"پیام کانال قدیمی است؛ معامله غیرفعال شد.",postAt:p.at,ageMs:Math.max(0,age),instruments:Object.keys(next)};
 } catch(e) { const age=boardAt?Date.now()-boardAt:Infinity, fresh=age<=FEED_MAX_AGE_MS; feed={status:fresh?"live":"offline",source:"Telegram @"+TELEGRAM_CHANNEL,message:fresh?"اتصال موقتاً قطع است؛ آخرین قیمت هنوز معتبر است.":"قیمت تازه دریافت نشد؛ معامله غیرفعال است.",postAt:boardAt||null,ageMs:Number.isFinite(age)?age:null}; console.error("Telegram feed:",e.message); } }
-setInterval(pullBoard,FEED_POLL_MS); pullBoard();
+if (!TEST_FEED) { setInterval(pullBoard,FEED_POLL_MS); pullBoard(); }
 // ---------- داده ----------
 let db = fs.existsSync(DB_FILE)
   ? JSON.parse(fs.readFileSync(DB_FILE, "utf8"))
-  : { users: {}, trades: [] };
+  : { users: {}, trades: [], audit: [] };
+db.audit ||= []; db.trades ||= []; db.users ||= {};
+const ADMIN_PHONE = String(process.env.ADMIN_PHONE || "").trim();
+const OPERATOR_PHONES = new Set(String(process.env.OPERATOR_PHONES || "").split(",").map(x => x.trim()).filter(Boolean));
+const roleOf = u => u && ADMIN_PHONE && u.phone === ADMIN_PHONE ? "admin" : (u && OPERATOR_PHONES.has(u.phone) ? "operator" : "customer");
 const persist = () => fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), () => {});
 const otps = new Map();       // phone -> { code, at, tries }
 const sessions = new Map();   // token -> phone
@@ -91,7 +105,7 @@ const userOf = req => {
 };
 const pub = u => ({
   phone: u.phone, firstName: u.firstName, lastName: u.lastName,
-  balance: u.balance || 0, gold: u.gold || 0,
+  balance: u.balance || 0, gold: u.gold || 0, role: roleOf(u),
 });
 
 // ---------- مسیرها ----------
@@ -137,14 +151,16 @@ const server = http.createServer(async (req, res) => {
   // ----- ورود با پیامک -----
   if (req.method === "POST" && p === "/api/otp/request") {
     const { phone } = await readBody(req);
+    if (process.env.NODE_ENV === "production" || process.env.RAILWAY_ENVIRONMENT_NAME === "production")
+      return json(res, 503, { error: "ورود پیامکی هنوز به سرویس ارسال واقعی متصل نشده است؛ ورود موقتاً غیرفعال است." });
     if (!/^09\d{9}$/.test(phone || "")) return json(res, 400, { error: "شماره موبایل معتبر نیست." });
     const last = otps.get(phone);
     if (last && Date.now() - last.at < OTP_COOLDOWN)
       return json(res, 429, { error: "چند ثانیه بعد دوباره تلاش کنید." });
     const code = process.env.TEST_OTP || String(crypto.randomInt(100000, 1000000));
     otps.set(phone, { code, at: Date.now(), tries: 0 });
-    // TODO: ارسال پیامک با سرویس واقعی (کاوه‌نگار یا ملی‌پیامک)
-    if (!process.env.SMS_API_KEY) console.log(`[dev] OTP for ${phone}: ${code}`);
+    // Development/test only. Production is blocked above until a real SMS adapter is implemented.
+    console.log(`[dev] OTP for ${phone}: ${code}`);
     return json(res, 200, { ok: true });
   }
 
@@ -189,13 +205,56 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ----- تأیید/رد معامله: فقط شماره مدیر تعریف‌شده در ADMIN_PHONE -----
+  const tradeAction = p.match(/^\/api\/trades\/([^/]+)\/(approve|reject)$/);
+  if (tradeAction && req.method === "POST") {
+    const actor = userOf(req);
+    if (!actor) return json(res, 401, { error: "وارد شوید." });
+    if (roleOf(actor) !== "admin") return json(res, 403, { error: "فقط مدیر نورا گلد اجازه تأیید یا رد معامله را دارد." });
+    const trade = db.trades.find(x => x.id === tradeAction[1]);
+    if (!trade) return json(res, 404, { error: "معامله پیدا نشد." });
+    if (trade.status !== "pending") return json(res, 409, { error: "این معامله قبلاً بررسی شده است." });
+    const body = await readBody(req);
+    if (tradeAction[2] === "reject") {
+      trade.status = "rejected"; trade.rejectedAt = Date.now(); trade.rejectedBy = actor.phone;
+      trade.rejectionReason = String(body.reason || "").trim().slice(0, 500);
+      db.audit.push({ id: crypto.randomUUID(), tradeId: trade.id, actor: actor.phone, action: "rejected", at: Date.now(), reason: trade.rejectionReason });
+      persist(); return json(res, 200, trade);
+    }
+    const age = boardAt ? Date.now() - boardAt : Infinity;
+    if (age > FEED_MAX_AGE_MS || !board[trade.itemId]) return json(res, 503, { error: "قیمت معتبر و تازه نیست؛ تأیید معامله متوقف شد." });
+    const latest = customerPrices(trade.itemId, board[trade.itemId]);
+    if (!latest) return json(res, 503, { error: "قیمت نهایی در دسترس نیست." });
+    const currentUnit = Math.round((trade.dir === "cust_buy" ? latest.buy : latest.sell) * trade.multiplier);
+    if (Math.abs(currentUnit - trade.unit) / trade.unit > PRICE_LOCK)
+      return json(res, 409, { error: "قیمت از زمان ثبت پیش‌نویس بیش از حد مجاز تغییر کرده است؛ معامله را با قیمت جدید دوباره ثبت کنید." });
+    const account = db.users[trade.phone];
+    if (!account) return json(res, 404, { error: "حساب مشتری پیدا نشد." });
+    const total = Math.round(trade.weight * currentUnit), custBuys = trade.dir === "cust_buy";
+    account.balance = (account.balance || 0) + (custBuys ? 1 : -1) * total;
+    account.gold = (account.gold || 0) + (custBuys ? -1 : 1) * trade.weight * trade.m * RATE * trade.multiplier;
+    trade.status = "approved"; trade.approvedAt = Date.now(); trade.approvedBy = actor.phone;
+    trade.unit = currentUnit; trade.total = total;
+    db.audit.push({ id: crypto.randomUUID(), tradeId: trade.id, actor: actor.phone, action: "approved", at: trade.approvedAt, unit: currentUnit, total });
+    persist(); return json(res, 200, trade);
+  }
+
+  if (req.method === "GET" && p === "/api/admin/audit") {
+    const actor = userOf(req);
+    if (!actor) return json(res, 401, { error: "وارد شوید." });
+    if (roleOf(actor) !== "admin") return json(res, 403, { error: "دسترسی مدیر لازم است." });
+    return json(res, 200, db.audit.slice(-500).reverse());
+  }
+
   // ----- معاملات -----
   if (p === "/api/trades") {
     const u = userOf(req);
     if (!u) return json(res, 401, { error: "وارد شوید." });
 
-    if (req.method === "GET")
-      return json(res, 200, db.trades.filter(t => t.phone === u.phone).slice(-100).reverse());
+    if (req.method === "GET") {
+      const rows = roleOf(u) === "admin" ? db.trades : db.trades.filter(t => t.phone === u.phone);
+      return json(res, 200, rows.slice(-200).reverse());
+    }
 
     if (req.method === "POST") {
       if (!u.firstName || !u.lastName) return json(res, 400, { error: "ابتدا پروفایل را کامل کنید." });
@@ -205,6 +264,7 @@ const server = http.createServer(async (req, res) => {
       if (!it) return json(res, 400, { error: "قلم نامعتبر است." });
       if (!(w > 0)) return json(res, 400, { error: "وزن یا تعداد معتبر نیست." });
 
+      if (b.dir !== "cust_buy" && b.dir !== "cust_sell") return json(res, 400, { error: "جهت معامله نامعتبر است." });
       const custBuys = b.dir === "cust_buy";           // مشتری از ما می‌خرد (سبز)
       const age=boardAt?Date.now()-boardAt:Infinity;
       if(age>FEED_MAX_AGE_MS || !board[it.id]) return json(res,503,{error:"قیمت معتبر و به‌روز برای این قلم موجود نیست؛ معامله ثبت نشد."});
@@ -216,15 +276,16 @@ const server = http.createServer(async (req, res) => {
         return json(res, 409, { error: "قیمت تغییر کرد. دوباره تأیید کنید." });
 
       const total = Math.round(w * unit);
-      u.balance = (u.balance || 0) + (custBuys ? 1 : -1) * total;                       // ریالی
-      u.gold = (u.gold || 0) + (custBuys ? -1 : 1) * w * it.m * RATE * (it.u || 1);     // طلایی (گرم)
-
+      // پیش‌نویس تا تأیید مدیر هیچ اثری بر موجودی و مانده حساب ندارد.
       const t = {
-        id: crypto.randomUUID(), phone: u.phone, item: it.name,
-        dirLabel: custBuys ? "خرید مشتری" : "فروش مشتری",
-        weight: w, wu: it.unit, unit: Math.round(unit), total, at: Date.now(),
+        id: crypto.randomUUID(), phone: u.phone, item: it.name, itemId: it.id,
+        dir: b.dir, dirLabel: custBuys ? "خرید مشتری" : "فروش مشتری",
+        weight: w, wu: it.unit, unit: Math.round(unit), totalEstimate: total,
+        multiplier: it.u || 1, m: it.m, status: "pending", at: Date.now(),
       };
-      db.trades.push(t); persist();
+      db.trades.push(t);
+      db.audit.push({ id: crypto.randomUUID(), tradeId: t.id, actor: u.phone, action: "submitted", at: t.at });
+      persist();
       return json(res, 201, t);
     }
   }
