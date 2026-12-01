@@ -5,6 +5,10 @@ on:
       - transactions-preview
     paths:
       - "server.js"
+      - "package.json"
+      - "test/**"
+      - "package.json"
+      - "test/**"
       - "public/index.html"
       - "docs/TRANSACTIONS-PREVIEW.md"
       - ".github/workflows/transactions-preview-check.yml"
@@ -29,5 +33,7 @@ jobs:
         run: node --check server.js
       - name: Check browser JavaScript syntax
         run: sed -n '/<script>/,/<\/script>/p' public/index.html | sed '1d;$d' > /tmp/client.js && node --check /tmp/client.js
+      - name: Run transaction authorization integration tests
+        run: npm test
       - name: Ensure public demo page is unchanged
         run: git diff --exit-code origin/main...HEAD -- docs/index.html
