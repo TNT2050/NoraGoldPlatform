@@ -83,7 +83,7 @@ th,td{border:1px solid var(--line);padding:6px;text-align:right}
   <h1>بازار</h1>
   <div class="notice">با سلام خدمت همکاران گرامی<br>معاملات این مجموعه به صورت نقدی و چرخش روزانه طلا و ریال می‌باشد.<br>تایم نهایی ارسال شماره حساب تا ساعت ۱۰:۳۰ صبح می‌باشد.</div>
   <div class="upd" id="upd">در انتظار قیمت…</div>
-  <div class="hint" style="margin:-2px 0 10px">منبع آزمایشی: کانال تلگرام · قیمت مرجع؛ تا تعیین اختلاف، دو سمت برابرند.</div>
+
   <div id="board"></div>
   <div class="card contact"><b>تماس با نورا گلد</b><br><a href="tel:09382201994">09382201994</a> · <a href="tel:09170222478">09170222478</a></div>
 </section>
@@ -205,7 +205,7 @@ function startStream() {
 function renderBoard(at, feed) {
   const fresh=feed.status==="live";
   const when=at?new Date(at).toLocaleTimeString("fa-IR"):"—";
-  $("upd").textContent=(fresh?"● متصل · ":"○ غیرفعال · ")+(feed.source||"منبع قیمت")+" · "+(feed.message||"در انتظار قیمت")+(at?" · پیام: "+when:"");
+  $("upd").textContent=(fresh?"● متصل":"○ غیرفعال")+(feed.message?" · "+feed.message:"")+(at?" · "+when:"");
   let out="";
   for(const section of SECTIONS) {
     out += '<div class="sec">'+section.title+'</div>';
