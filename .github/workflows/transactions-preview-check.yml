@@ -1,0 +1,27 @@
+name: Validate transaction preview
+on:
+  push:
+    branches:
+      - transactions-preview
+    paths:
+      - "server.js"
+      - "docs/TRANSACTIONS-PREVIEW.md"
+      - ".github/workflows/transactions-preview-check.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "server.js"
+      - "docs/TRANSACTIONS-PREVIEW.md"
+jobs:
+  syntax-and-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check server JavaScript syntax
+        run: node --check server.js
+      - name: Ensure public demo page is unchanged
+        run: git diff --exit-code origin/main...HEAD -- docs/index.html
