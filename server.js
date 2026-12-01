@@ -99,6 +99,35 @@ const server = http.createServer(async (req, res) => {
     return fs.createReadStream(path.join(__dirname, "public", "index.html")).pipe(res);
   }
 
+  // ----- تابلوی عمومی فقط‌خواندنی (بدون نیاز به ورود) -----
+  if (p === "/api/board") {
+    const allowed = (process.env.CORS_ORIGINS || "https://tnt2050.github.io").split(",").map(x => x.trim()).filter(Boolean);
+    const origin = req.headers.origin || "";
+    if (origin && allowed.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+    }
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.writeHead(204);
+      return res.end();
+    }
+    if (req.method !== "GET") return json(res, 405, { error: "فقط درخواست GET مجاز است." });
+    const age = boardAt ? Date.now() - boardAt : Infinity;
+    const fresh = age <= FEED_MAX_AGE_MS;
+    return json(res, 200, {
+      at: boardAt || null,
+      board: fresh ? board : {},
+      feed: {
+        ...feed,
+        status: fresh ? "live" : (boardAt ? "stale" : "offline"),
+        ageMs: Number.isFinite(age) ? Math.max(0, age) : null
+      }
+    });
+  }
+
   // ----- ورود با پیامک -----
   if (req.method === "POST" && p === "/api/otp/request") {
     const { phone } = await readBody(req);
