@@ -80,6 +80,32 @@ BEGIN
     NULL;
   END;
 
+  PERFORM reverse_nora_trade(v_buy_trade, v_admin, 'CI reversal test');
+
+  SELECT count(*) INTO v_rows FROM ledger_entries
+   WHERE trade_id = v_buy_trade AND entry_kind IN ('reversal_cash', 'reversal_gold');
+  IF v_rows <> 4 THEN
+    RAISE EXCEPTION 'expected 4 compensating entries, got %', v_rows;
+  END IF;
+
+  SELECT sum(amount) INTO v_sum FROM ledger_entries
+   WHERE trade_id = v_buy_trade AND asset = 'IRR';
+  IF v_sum <> 0 THEN RAISE EXCEPTION 'cash ledger did not net to zero after reversal: %', v_sum; END IF;
+  SELECT sum(amount) INTO v_sum FROM ledger_entries
+   WHERE trade_id = v_buy_trade AND asset = 'GOLD_GRAM';
+  IF v_sum <> 0 THEN RAISE EXCEPTION 'gold ledger did not net to zero after reversal: %', v_sum; END IF;
+
+  IF (SELECT status FROM trades WHERE id = v_buy_trade) <> 'cancelled' THEN
+    RAISE EXCEPTION 'trade was not marked cancelled after reversal';
+  END IF;
+
+  BEGIN
+    PERFORM reverse_nora_trade(v_buy_trade, v_admin, 'duplicate reversal');
+    RAISE EXCEPTION 'duplicate reversal unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '40001' THEN
+    NULL;
+  END;
+
   BEGIN
     UPDATE ledger_entries SET amount = 0 WHERE trade_id = v_buy_trade;
     RAISE EXCEPTION 'ledger mutation unexpectedly succeeded';
