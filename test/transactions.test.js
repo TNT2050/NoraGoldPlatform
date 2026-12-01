@@ -18,6 +18,7 @@ test("only configured owner can approve; pending trades do not change balances",
     env: {
       ...process.env,
       NODE_ENV: "test",
+      RAILWAY_ENVIRONMENT_NAME: "test",
       PORT: String(port),
       TEST_OTP: "123456",
       TEST_FEED_JSON: JSON.stringify({ melt: 100000000, g18: 25000000 }),
@@ -99,6 +100,49 @@ test("only configured owner can approve; pending trades do not change balances",
 
     assert.equal((await request("/api/admin/audit", "GET", undefined, admin)).status, 200);
     assert.equal((await request("/api/admin/audit", "GET", undefined, customer)).status, 403);
+  } finally {
+    child.kill("SIGTERM");
+    await Promise.race([
+      new Promise(resolve => child.once("exit", resolve)),
+      new Promise(resolve => setTimeout(resolve, 1500)),
+    ]);
+  }
+});
+
+
+test("production OTP endpoint stays closed until a real SMS adapter exists", async () => {
+  const port = await freePort();
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      RAILWAY_ENVIRONMENT_NAME: "production",
+      PORT: String(port),
+      SMS_API_KEY: "",
+      TEST_OTP: "",
+    },
+    stdio: ["ignore", "ignore", "ignore"],
+  });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    let result;
+    for (let i = 0; i < 80; i++) {
+      try {
+        const response = await fetch(base + "/api/otp/request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: "09111111111" }),
+        });
+        if (response.status === 503) {
+          result = { status: response.status, body: await response.json() };
+          break;
+        }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(result?.status, 503);
+    assert.match(result.body.error, /سرویس ارسال واقعی/);
   } finally {
     child.kill("SIGTERM");
     await Promise.race([
