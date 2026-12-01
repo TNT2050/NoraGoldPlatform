@@ -9,7 +9,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
-const DB_FILE = path.join(__dirname, "data.json");
+const DB_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const RATE = 4.3318;                  // مظنه ÷ این عدد = نرخ هر گرم ۷۵۰
 const OTP_TTL = 120 * 1000;
 const OTP_COOLDOWN = 60 * 1000;
