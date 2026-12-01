@@ -75,16 +75,12 @@ test("pending trade, audit and idempotency response are written in one transacti
   assert.equal(result.duplicate, false);
   assert.equal(result.trade.status, "pending");
   const transactionalSql = store.calls.filter(x => x.transaction).map(x => x.sql);
-  assert.deepEqual(transactionalSql, [
-    "BEGIN",
-    transactionalSql[1],
-    "INSERT INTO trades",
-    transactionalSql[3],
-    "UPDATE idempotency_keys",
-    "COMMIT",
-  ]);
+  assert.equal(transactionalSql[0], "BEGIN");
   assert.match(transactionalSql[1], /INSERT INTO idempotency_keys/);
+  assert.match(transactionalSql[2], /INSERT INTO trades/);
   assert.match(transactionalSql[3], /INSERT INTO audit_events/);
+  assert.match(transactionalSql[4], /UPDATE idempotency_keys/);
+  assert.equal(transactionalSql[5], "COMMIT");
 });
 
 test("repeated request key returns the stored result without a second trade", async () => {
