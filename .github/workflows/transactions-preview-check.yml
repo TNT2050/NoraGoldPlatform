@@ -7,8 +7,6 @@ on:
       - "server.js"
       - "package.json"
       - "test/**"
-      - "package.json"
-      - "test/**"
       - "public/index.html"
       - "docs/TRANSACTIONS-PREVIEW.md"
       - ".github/workflows/transactions-preview-check.yml"
@@ -17,6 +15,8 @@ on:
       - main
     paths:
       - "server.js"
+      - "package.json"
+      - "test/**"
       - "public/index.html"
       - "docs/TRANSACTIONS-PREVIEW.md"
 jobs:
