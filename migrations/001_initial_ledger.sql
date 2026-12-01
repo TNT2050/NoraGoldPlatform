@@ -63,21 +63,33 @@ CREATE INDEX IF NOT EXISTS trades_customer_created_idx
 CREATE INDEX IF NOT EXISTS trades_status_created_idx
   ON trades (status, created_at);
 
+-- Customer and house/treasury accounts share one ledger account model.
+-- owner_phone is null for controlled system accounts such as NORA_CASH.
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+  id                 uuid PRIMARY KEY,
+  account_code       text NOT NULL UNIQUE,
+  owner_phone        varchar(16) REFERENCES app_users(phone),
+  asset              text NOT NULL CHECK (asset IN ('IRR', 'GOLD_GRAM')),
+  is_system          boolean NOT NULL DEFAULT false,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CHECK ((is_system AND owner_phone IS NULL) OR (NOT is_system AND owner_phone IS NOT NULL))
+);
+
 -- Immutable double-entry ledger. Account balances are derived from these rows;
 -- never maintain financial balances by overwriting a cached user balance.
 CREATE TABLE IF NOT EXISTS ledger_entries (
   id                 uuid PRIMARY KEY,
   trade_id           uuid NOT NULL REFERENCES trades(id),
   entry_kind         text NOT NULL CHECK (entry_kind IN ('trade_cash', 'trade_gold', 'reversal_cash', 'reversal_gold')),
-  account_phone      varchar(16) NOT NULL REFERENCES app_users(phone),
+  account_id         uuid NOT NULL REFERENCES ledger_accounts(id),
   asset              text NOT NULL CHECK (asset IN ('IRR', 'GOLD_GRAM')),
   amount             numeric(24, 8) NOT NULL CHECK (amount <> 0),
   created_at         timestamptz NOT NULL DEFAULT now(),
   created_by         varchar(16) NOT NULL REFERENCES app_users(phone),
-  UNIQUE (trade_id, entry_kind, asset, account_phone)
+  UNIQUE (trade_id, entry_kind, asset, account_id)
 );
 CREATE INDEX IF NOT EXISTS ledger_entries_account_time_idx
-  ON ledger_entries (account_phone, asset, created_at DESC);
+  ON ledger_entries (account_id, asset, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS audit_events (
   id                 uuid PRIMARY KEY,
