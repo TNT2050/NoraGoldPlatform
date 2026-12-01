@@ -151,14 +151,16 @@ const server = http.createServer(async (req, res) => {
   // ----- ورود با پیامک -----
   if (req.method === "POST" && p === "/api/otp/request") {
     const { phone } = await readBody(req);
+    if (process.env.NODE_ENV === "production" || process.env.RAILWAY_ENVIRONMENT_NAME === "production")
+      return json(res, 503, { error: "ورود پیامکی هنوز به سرویس ارسال واقعی متصل نشده است؛ ورود موقتاً غیرفعال است." });
     if (!/^09\d{9}$/.test(phone || "")) return json(res, 400, { error: "شماره موبایل معتبر نیست." });
     const last = otps.get(phone);
     if (last && Date.now() - last.at < OTP_COOLDOWN)
       return json(res, 429, { error: "چند ثانیه بعد دوباره تلاش کنید." });
     const code = process.env.TEST_OTP || String(crypto.randomInt(100000, 1000000));
     otps.set(phone, { code, at: Date.now(), tries: 0 });
-    // TODO: ارسال پیامک با سرویس واقعی (کاوه‌نگار یا ملی‌پیامک)
-    if (!process.env.SMS_API_KEY) console.log(`[dev] OTP for ${phone}: ${code}`);
+    // Development/test only. Production is blocked above until a real SMS adapter is implemented.
+    console.log(`[dev] OTP for ${phone}: ${code}`);
     return json(res, 200, { ok: true });
   }
 
