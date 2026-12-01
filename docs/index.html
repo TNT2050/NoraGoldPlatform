@@ -11,7 +11,7 @@
 <script>
 const API_BASE="https://nora-gold-api-production.up.railway.app";
 const fmt=n=>Number(n).toLocaleString("fa-IR");
-function showPrices(id,obj){for(const [side,key] of [["Buy","buy"],["Sell","sell"]]){const el=document.getElementById(id+side);const n=obj&&Number(obj[key]);el.innerHTML="<small>"+(key==="buy"?"خرید مشتری":"فروش مشتری")+"</small>"+(Number.isFinite(n)&&n>0?fmt(n):"—");}}
+function showPrices(id,obj){for(const [side,key] of [["Buy","buy"],["Sell","sell"]]){const el=document.getElementById(id+side);const n=obj&&Number(obj[key]);el.innerHTML="<small>"+(key==="buy"?"خرید":"فروش")+"</small>"+(Number.isFinite(n)&&n>0?fmt(n):"—");}}
 async function refreshBoard(){try{const r=await fetch(API_BASE+"/api/board",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();showPrices("melt",d.board&&d.board.melt);showPrices("g18",d.board&&d.board.g18);const live=d.feed&&d.feed.status==="live";document.getElementById("feedStatus").textContent=live?"زنده":(d.feed&&d.feed.status==="stale"?"داده قدیمی":"قطع");document.getElementById("feedStatus").style.color=live?"#42c879":"#e0a84a";document.getElementById("feedTime").textContent=d.at?new Date(d.at).toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}):"—";}catch(e){document.getElementById("feedStatus").textContent="قطع ارتباط";document.getElementById("feedStatus").style.color="#e06b60";}}
 document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===b.dataset.view));}));
 refreshBoard();setInterval(refreshBoard,10000);
