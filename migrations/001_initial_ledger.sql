@@ -128,7 +128,7 @@ CREATE OR REPLACE FUNCTION approve_nora_trade(
 )
 RETURNS trades
 LANGUAGE plpgsql
-AS $
+AS $nora$
 DECLARE
   v_trade trades%ROWTYPE;
   v_admin app_users%ROWTYPE;
@@ -234,7 +234,7 @@ BEGIN
 
   RETURN v_trade;
 END;
-$;
+$nora$;
 
 -- Prevent edits/deletes to posted ledger and audit rows. Corrections must be
 -- represented by new reversal rows/events inside a controlled DB transaction.
