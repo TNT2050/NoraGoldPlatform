@@ -61,7 +61,6 @@ BEGIN
     RAISE EXCEPTION 'customer buy gold balance mismatch: %', v_balance;
   END IF;
 
-  SELECT status INTO STRICT v_balance FROM trades WHERE id = v_buy_trade;
   IF (SELECT status FROM trades WHERE id = v_buy_trade) <> 'approved'
      OR (SELECT status FROM trades WHERE id = v_sell_trade) <> 'approved' THEN
     RAISE EXCEPTION 'approved trade status not persisted';
