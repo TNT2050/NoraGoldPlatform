@@ -21,14 +21,6 @@ const SECTIONS = [
     { id: "melt", name: "آبشده نقد فردا", unit: "گرم", m: 1, u: 1 / RATE }] },
   { title: "آبشده و متفرقه گرمی", items: [
     { id: "g18", name: "گرم ۱۸ نقد فردا", unit: "گرم", m: 0.2308, u: 1 }] },
-  { title: "سکه‌های ۸۶", items: [
-    { id: "c86", name: "تمام سکه ۸۶", unit: "عدد", m: 2.314, u: 1 },
-    { id: "h86", name: "نیم سکه ۸۶", unit: "عدد", m: 1.187, u: 1 },
-    { id: "q86", name: "ربع سکه ۸۶", unit: "عدد", m: 0.656, u: 1 }] },
-  { title: "سکه‌های غیر بانکی", items: [
-    { id: "cg", name: "تمام سکه عادی", unit: "عدد", m: 2.256, u: 1 },
-    { id: "hg", name: "نیم سکه عادی", unit: "عدد", m: 1.129, u: 1 },
-    { id: "qg", name: "ربع سکه عادی", unit: "عدد", m: 0.566, u: 1 }] },
 ];
 const ALL = SECTIONS.flatMap(s => s.items);
 
@@ -43,8 +35,7 @@ function plain(s) { return digits(String(s).replace(/<br\s*\/?>/gi," ").replace(
 function matchPrice(t,re) { const m=t.match(re); if(!m)return null; const n=Number(m[1].replace(/[ ,٬]/g,"")); return Number.isFinite(n)&&n>10000?Math.round(n):null; }
 function parsePrices(t) { return {
 melt:matchPrice(t,/(?:آبشده\s*فردایی|آبشده\s*نقدی|مظنه(?:\s*تهران)?)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i),
-g18:matchPrice(t,/(?:گرم\s*(?:طلا|طلای\s*۱۸)|طلا\s*۱۸\s*عیار)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i),
-coin:matchPrice(t,/سکه\s*نقدی\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i)
+g18:matchPrice(t,/(?:گرم\s*(?:طلا|طلای\s*۱۸)|طلا\s*۱۸\s*عیار)\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬\s]*)/i)
 }; }
 function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18||prices.coin)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
 const pair=n=>n?{buy:n,sell:n,reference:true}:undefined;
@@ -69,8 +60,7 @@ if(!r.ok)throw Error("Telegram HTTP "+r.status);
 const posts=telegramPosts(await r.text()); if(!posts.length)throw Error("پیام قیمت قابل‌خواندن در پیش‌نمایش عمومی پیدا نشد");
 const p=posts[0], age=Date.now()-p.at; if(age < -60000)throw Error("زمان پیام کانال معتبر نیست");
 const next={}; if(p.prices.melt)next.melt=pair(p.prices.melt); if(p.prices.g18)next.g18=pair(p.prices.g18);
-// نگاشت موقت «سکه نقدی» به تمام سکه ۸۶؛ نیازمند تأیید کاربر.
-if(p.prices.coin)next.c86=pair(p.prices.coin); board=next; boardAt=p.at;
+board=next; boardAt=p.at;
 const fresh=age<=FEED_MAX_AGE_MS; feed={status:fresh?"live":"stale",source:"Telegram @"+TELEGRAM_CHANNEL,message:fresh?"قیمت مرجع دریافت شد؛ دو سمت فعلاً برابرند.":"پیام کانال قدیمی است؛ معامله غیرفعال شد.",postAt:p.at,ageMs:Math.max(0,age),instruments:Object.keys(next)};
 } catch(e) { const age=boardAt?Date.now()-boardAt:Infinity, fresh=age<=FEED_MAX_AGE_MS; feed={status:fresh?"live":"offline",source:"Telegram @"+TELEGRAM_CHANNEL,message:fresh?"اتصال موقتاً قطع است؛ آخرین قیمت هنوز معتبر است.":"قیمت تازه دریافت نشد؛ معامله غیرفعال است.",postAt:boardAt||null,ageMs:Number.isFinite(age)?age:null}; console.error("Telegram feed:",e.message); } }
 setInterval(pullBoard,FEED_POLL_MS); pullBoard();
