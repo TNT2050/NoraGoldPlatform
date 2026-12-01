@@ -1,6 +1,31 @@
 -- Executed only by the isolated PostgreSQL CI service.
 BEGIN;
 
+-- A normal application role must not be able to call privileged financial functions.
+DO $privilege$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nora_untrusted_runtime') THEN
+    EXECUTE 'CREATE ROLE nora_untrusted_runtime NOLOGIN';
+  END IF;
+
+  IF has_function_privilege(
+    'nora_untrusted_runtime',
+    'approve_nora_trade(uuid,character varying,numeric,uuid,integer)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'untrusted runtime unexpectedly has approval function EXECUTE';
+  END IF;
+
+  IF has_function_privilege(
+    'nora_untrusted_runtime',
+    'reverse_nora_trade(uuid,character varying,text)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'untrusted runtime unexpectedly has reversal function EXECUTE';
+  END IF;
+END;
+$privilege$;
+
 DO $test$
 DECLARE
   v_admin constant varchar(16) := '09111111111';
