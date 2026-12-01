@@ -48,6 +48,21 @@ coin:matchPrice(t,/سکه\s*نقدی\s*[:：]?\s*([\d۰-۹٠-٩][\d۰-۹٠-٩,٬
 }; }
 function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18||prices.coin)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
 const pair=n=>n?{buy:n,sell:n,reference:true}:undefined;
+// Server-only rate normalization and customer pricing.
+const ADJUST = { melt: 0.0032, g18: 0.0019 };
+const customerPrices = (id, raw) => {
+  if (!raw || !Number.isFinite(Number(raw.buy))) return undefined;
+  const base = Number(raw.buy) * (1 - (ADJUST[id] || 0));
+  return { buy: Math.round(base * 1.02), sell: Math.round(base * 0.99) };
+};
+const publicBoard = raw => {
+  const out = {};
+  for (const id of ["melt", "g18"]) {
+    const p = customerPrices(id, raw[id]);
+    if (p) out[id] = p;
+  }
+  return out;
+};
 async function pullBoard() { try {
 const r=await fetch("https://t.me/s/"+encodeURIComponent(TELEGRAM_CHANNEL),{headers:{"User-Agent":"Mozilla/5.0 NoraGoldPriceBoard/1.0","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
 if(!r.ok)throw Error("Telegram HTTP "+r.status);
@@ -120,7 +135,7 @@ const server = http.createServer(async (req, res) => {
     const { source: _hiddenSource, ...publicFeed } = feed;
     return json(res, 200, {
       at: boardAt || null,
-      board: fresh ? board : {},
+      board: fresh ? publicBoard(board) : {},
       feed: {
         ...publicFeed,
         status: fresh ? "live" : (boardAt ? "stale" : "offline"),
@@ -177,7 +192,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && p === "/api/stream") {
     if (!userOf(req)) return json(res, 401, { error: "وارد شوید." });
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-    const send = () => { const age=boardAt?Date.now()-boardAt:Infinity; const f={...feed,status:age<=FEED_MAX_AGE_MS&&feed.status!=="offline"?"live":(boardAt?"stale":"offline"),ageMs:Number.isFinite(age)?age:null}; res.write(`data: ${JSON.stringify({at:boardAt,board,feed:f})}\n\n`); };
+    const send = () => { const age=boardAt?Date.now()-boardAt:Infinity; const {source:_hiddenSource,...safeFeed}=feed; const f={...safeFeed,status:age<=FEED_MAX_AGE_MS&&feed.status!=="offline"?"live":(boardAt?"stale":"offline"),ageMs:Number.isFinite(age)?age:null}; res.write(`data: ${JSON.stringify({at:boardAt,board:publicBoard(board),feed:f})}\n\n`); };
     send();
     const t = setInterval(send, 1000);
     req.on("close", () => clearInterval(t));
@@ -204,7 +219,9 @@ const server = http.createServer(async (req, res) => {
       const age=boardAt?Date.now()-boardAt:Infinity;
       if(age>FEED_MAX_AGE_MS || !board[it.id]) return json(res,503,{error:"قیمت معتبر و به‌روز برای این قلم موجود نیست؛ معامله ثبت نشد."});
       const cur = board[it.id];
-      const unit = (custBuys ? cur.buy : cur.sell) * (it.u || 1);
+      const finalPrice = customerPrices(it.id, cur);
+      if (!finalPrice) return json(res,503,{error:"قیمت نهایی این قلم در دسترس نیست."});
+      const unit = (custBuys ? finalPrice.buy : finalPrice.sell) * (it.u || 1);
       if (b.unit && Math.abs(unit - b.unit) / unit > PRICE_LOCK)
         return json(res, 409, { error: "قیمت تغییر کرد. دوباره تأیید کنید." });
 
