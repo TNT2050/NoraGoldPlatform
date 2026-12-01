@@ -123,7 +123,7 @@ test("production OTP endpoint stays closed until a real SMS adapter exists", { t
       SMS_API_KEY: "",
       TEST_OTP: "",
     },
-    stdio: ["ignore", "ignore", "ignore"],
+    stdio: ["ignore", "ignore", "pipe"],
   });
   const base = `http://127.0.0.1:${port}`;
   let stderr = "";
