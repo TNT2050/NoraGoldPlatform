@@ -24,10 +24,16 @@ test("PostgreSQL preview migration defines the financial core", () => {
 
 test("trade creation is idempotent and ledger records are append-only", () => {
   assert.match(sql, /unique\s*\(customer_phone,\s*request_key\)/);
-  assert.match(sql, /account_id\\s+uuid not null references ledger_accounts\\(id\\)/);
+  assert.match(sql, /account_id\s+uuid not null references ledger_accounts\(id\)/);
   assert.match(sql, /before update or delete on ledger_entries/);
   assert.match(sql, /before update or delete on audit_events/);
   assert.match(sql, /financial ledger and audit records are append-only/);
+  assert.match(sql, /create or replace function approve_nora_trade/);
+  assert.match(sql, /for update/);
+  assert.match(sql, /fresh price snapshot required/);
+  assert.match(sql, /price moved beyond approval threshold/);
+  assert.match(sql, /insert into ledger_entries/);
+  assert.match(sql, /insert into audit_events/);
 });
 
 test("financial values use exact numeric columns and positive trade amounts", () => {
