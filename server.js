@@ -117,11 +117,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "GET") return json(res, 405, { error: "فقط درخواست GET مجاز است." });
     const age = boardAt ? Date.now() - boardAt : Infinity;
     const fresh = age <= FEED_MAX_AGE_MS;
+    const { source: _hiddenSource, ...publicFeed } = feed;
     return json(res, 200, {
       at: boardAt || null,
       board: fresh ? board : {},
       feed: {
-        ...feed,
+        ...publicFeed,
         status: fresh ? "live" : (boardAt ? "stale" : "offline"),
         ageMs: Number.isFinite(age) ? Math.max(0, age) : null
       }
