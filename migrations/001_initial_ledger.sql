@@ -306,6 +306,12 @@ BEGIN
 END;
 $reverse$;
 
+-- Approval functions are privileged entry points. PostgreSQL grants EXECUTE
+-- to PUBLIC by default; remove that default until a separately authenticated
+-- ledger executor role is designed and explicitly granted access.
+REVOKE ALL ON FUNCTION approve_nora_trade(uuid, varchar, numeric, uuid, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION reverse_nora_trade(uuid, varchar, text) FROM PUBLIC;
+
 -- Prevent edits/deletes to posted ledger and audit rows. Corrections must be
 -- represented by new reversal rows/events inside a controlled DB transaction.
 CREATE OR REPLACE FUNCTION prevent_financial_record_mutation()
