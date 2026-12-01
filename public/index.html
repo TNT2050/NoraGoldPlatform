@@ -124,14 +124,6 @@ const money = n => Math.round(n).toLocaleString("en-US") + " تومان";
 const SECTIONS = [
   { title: "آبشده", items: [{ id: "melt", name: "آبشده نقد فردا", unit: "گرم", u: 1 / 4.3318 }] },
   { title: "آبشده و متفرقه گرمی", items: [{ id: "g18", name: "گرم ۱۸ نقد فردا", unit: "گرم", u: 1 }] },
-  { title: "سکه‌های ۸۶", items: [
-    { id: "c86", name: "تمام سکه ۸۶", unit: "عدد", u: 1 },
-    { id: "h86", name: "نیم سکه ۸۶", unit: "عدد", u: 1 },
-    { id: "q86", name: "ربع سکه ۸۶", unit: "عدد", u: 1 }] },
-  { title: "سکه‌های غیر بانکی", items: [
-    { id: "cg", name: "تمام سکه عادی", unit: "عدد", u: 1 },
-    { id: "hg", name: "نیم سکه عادی", unit: "عدد", u: 1 },
-    { id: "qg", name: "ربع سکه عادی", unit: "عدد", u: 1 }] },
 ];
 const ALL = SECTIONS.flatMap(s => s.items);
 let token = localStorage.getItem("ng_token") || "";
@@ -214,8 +206,8 @@ function renderBoard(at, feed) {
       const buy=q?Math.round(q.buy).toLocaleString("en-US"):"—";
       const sell=q?Math.round(q.sell).toLocaleString("en-US"):"—";
       out += '<div class="item"><div class="nm">'+it.name+'</div>';
-      out += '<div class="box b '+(usable?"":"off")+'" '+(usable?'data-id="'+it.id+'" data-dir="cust_buy"':"")+'><small>خرید مشتری</small>'+buy+'</div>';
-      out += '<div class="box s '+(usable?"":"off")+'" '+(usable?'data-id="'+it.id+'" data-dir="cust_sell"':"")+'><small>فروش مشتری</small>'+sell+'</div></div>';
+      out += '<div class="box b '+(usable?"":"off")+'" '+(usable?'data-id="'+it.id+'" data-dir="cust_buy"':"")+'><small>خرید</small>'+buy+'</div>';
+      out += '<div class="box s '+(usable?"":"off")+'" '+(usable?'data-id="'+it.id+'" data-dir="cust_sell"':"")+'><small>فروش</small>'+sell+'</div></div>';
     }
   }
   $("board").innerHTML=out;
