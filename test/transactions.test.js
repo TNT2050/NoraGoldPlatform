@@ -11,7 +11,7 @@ async function freePort() {
   return port;
 }
 
-test("only configured owner can approve; pending trades do not change balances", async () => {
+test("only configured owner can approve; pending trades do not change balances", { timeout: 30000 }, async () => {
   const port = await freePort();
   const child = spawn(process.execPath, ["server.js"], {
     cwd: process.cwd(),
@@ -35,6 +35,7 @@ test("only configured owner can approve; pending trades do not change balances",
   const base = `http://127.0.0.1:${port}`;
   async function request(path, method = "GET", body, token) {
     const response = await fetch(base + path, {
+      signal: AbortSignal.timeout(4000),
       method,
       headers: {
         "Content-Type": "application/json",
@@ -56,7 +57,7 @@ test("only configured owner can approve; pending trades do not change balances",
     let ready = false;
     for (let i = 0; i < 80; i++) {
       try {
-        const r = await fetch(base + "/api/board");
+        const r = await fetch(base + "/api/board", { signal: AbortSignal.timeout(2500) });
         if (r.ok) { ready = true; break; }
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -110,7 +111,7 @@ test("only configured owner can approve; pending trades do not change balances",
 });
 
 
-test("production OTP endpoint stays closed until a real SMS adapter exists", async () => {
+test("production OTP endpoint stays closed until a real SMS adapter exists", { timeout: 20000 }, async () => {
   const port = await freePort();
   const child = spawn(process.execPath, ["server.js"], {
     cwd: process.cwd(),
@@ -132,7 +133,7 @@ test("production OTP endpoint stays closed until a real SMS adapter exists", asy
     let serverReady = false;
     for (let i = 0; i < 80; i++) {
       try {
-        const health = await fetch(base + "/api/board");
+        const health = await fetch(base + "/api/board", { signal: AbortSignal.timeout(2500) });
         if (health.ok) { serverReady = true; break; }
       } catch {}
       if (child.exitCode !== null) break;
@@ -144,6 +145,7 @@ test("production OTP endpoint stays closed until a real SMS adapter exists", asy
     for (let i = 0; i < 80; i++) {
       try {
         const response = await fetch(base + "/api/otp/request", {
+          signal: AbortSignal.timeout(3000),
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ phone: "09111111111" }),
