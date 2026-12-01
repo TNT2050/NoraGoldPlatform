@@ -30,15 +30,7 @@ const FEED_POLL_MS = Math.max(5000, Number(process.env.FEED_POLL_MS) || 10000);
 const FEED_MAX_AGE_MS = Math.max(30000, Number(process.env.FEED_MAX_AGE_MS) || 120000);
 let board = {}, boardAt = 0;
 let feed = { status:"connecting", source:"Telegram @"+TELEGRAM_CHANNEL, message:"در انتظار دریافت قیمت…" };
-// Deterministic feed fixture is available only to automated tests; it is ignored in production.
-const TEST_FEED = process.env.NODE_ENV === "test" ? process.env.TEST_FEED_JSON : "";
-if (TEST_FEED) {
-  const fixture = JSON.parse(TEST_FEED);
-  board = {};
-  for (const id of ["melt", "g18"]) if (Number.isFinite(Number(fixture[id])) && Number(fixture[id]) > 10000) board[id] = pair(Number(fixture[id]));
-  boardAt = Date.now();
-  feed = { status:"live", source:"test-fixture", message:"قیمت آزمایشی معتبر است.", postAt:boardAt, ageMs:0, instruments:Object.keys(board) };
-}
+
 function digits(s) { return String(s).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)); }
 function plain(s) { return digits(String(s).replace(/<br\s*\/?>/gi," ").replace(/<[^>]*>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/\s+/g," ").trim()); }
 function matchPrice(t,re) { const m=t.match(re); if(!m)return null; const n=Number(m[1].replace(/[ ,٬]/g,"")); return Number.isFinite(n)&&n>10000?Math.round(n):null; }
@@ -48,6 +40,15 @@ g18:matchPrice(t,/(?:گرم\s*(?:طلا|طلای\s*۱۸)|طلا\s*۱۸\s*عیا�
 }; }
 function telegramPosts(html) { const out=[]; for(const c of html.split("tgme_widget_message_wrap").slice(1)) { const tm=c.match(/datetime=["\']([^"\']+)["\']/i); const tx=c.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i); if(!tm||!tx)continue; const at=Date.parse(tm[1]); if(!Number.isFinite(at))continue; const prices=parsePrices(plain(tx[1])); if(prices.melt||prices.g18)out.push({at,prices}); } return out.sort((x,y)=>y.at-x.at); }
 const pair=n=>n?{buy:n,sell:n,reference:true}:undefined;
+// Deterministic feed fixture is available only to automated tests; it is ignored in production.
+const TEST_FEED = process.env.NODE_ENV === "test" ? process.env.TEST_FEED_JSON : "";
+if (TEST_FEED) {
+  const fixture = JSON.parse(TEST_FEED);
+  board = {};
+  for (const id of ["melt", "g18"]) if (Number.isFinite(Number(fixture[id])) && Number(fixture[id]) > 10000) board[id] = pair(Number(fixture[id]));
+  boardAt = Date.now();
+  feed = { status:"live", source:"test-fixture", message:"قیمت آزمایشی معتبر است.", postAt:boardAt, ageMs:0, instruments:Object.keys(board) };
+}
 // Server-only rate normalization and customer pricing.
 const ADJUST = { melt: 0.0032, g18: 0.0019 };
 const customerPrices = (id, raw) => {
