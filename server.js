@@ -139,6 +139,62 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // ----- داده کندلی نمودار -----
+  if (req.method === "GET" && p === "/api/chart/market") {
+    res.setHeader("Cache-Control", "public, max-age=30");
+    const symbol = url.searchParams.get("symbol") || "XAUUSD";
+    const frame = url.searchParams.get("frame") || "5m";
+    const allowed = ["1m","3m","5m","15m","30m","45m","1h","2h","3h","4h","6h","8h","12h","1D","1W","1M"];
+    if (!allowed.includes(frame) || !["XAUUSD","IR18"].includes(symbol))
+      return json(res, 400, { error: "نماد یا تایم‌فریم نامعتبر است." });
+    try {
+      if (symbol === "XAUUSD") {
+        const base = frame === "3m" ? "1m" : frame === "45m" ? "15m" :
+          ["2h","3h","4h","6h","8h","12h"].includes(frame) ? "1h" :
+          frame === "1D" ? "1d" : frame === "1W" ? "1wk" : frame === "1M" ? "1mo" : frame;
+        const range = ["1m","3m"].includes(frame) ? "1d" :
+          ["5m","15m","45m"].includes(frame) ? "5d" :
+          frame === "30m" ? "1mo" :
+          ["1h","2h","3h","4h","6h","8h","12h"].includes(frame) ? "3mo" :
+          frame === "1D" ? "2y" : frame === "1W" ? "5y" : "10y";
+        const endpoint = frame === "1m" || frame === "3m" ? "1m" : base;
+        const upstream = await fetch("https://xaus.com/api/v1/chart?symbol=xau&range="+range+"&interval="+endpoint,{headers:{"Accept":"application/json","User-Agent":"NoraGoldChart/1.0"},signal:AbortSignal.timeout(15000)});
+        if (!upstream.ok) throw Error("منبع XAU/USD پاسخ "+upstream.status+" داد.");
+        const payload = await upstream.json();
+        let points = Array.isArray(payload.points) ? payload.points : [];
+        const mins = {"1m":1,"3m":3,"5m":5,"15m":15,"30m":30,"45m":45,"1h":60,"2h":120,"3h":180,"4h":240,"6h":360,"8h":480,"12h":720,"1D":1440,"1W":10080,"1M":43200};
+        const target = mins[frame], source = {"1m":1,"3m":1,"5m":5,"15m":15,"30m":30,"45m":15,"1h":60,"2h":60,"3h":60,"4h":60,"6h":60,"8h":60,"12h":60,"1D":1440,"1W":10080,"1M":43200}[frame];
+        if (target !== source) {
+          const buckets = new Map();
+          for (const p of points) {
+            const t = Number(p.t), bucket = Math.floor(t/(target*60))*target*60;
+            if (!Number.isFinite(t) || !Number.isFinite(Number(p.o))) continue;
+            const b = buckets.get(bucket);
+            if (!b) buckets.set(bucket,{time:bucket,open:Number(p.o),high:Number(p.h),low:Number(p.l),close:Number(p.c)});
+            else { b.high=Math.max(b.high,Number(p.h)); b.low=Math.min(b.low,Number(p.l)); b.close=Number(p.c); }
+          }
+          points = Array.from(buckets.values()).sort((a,b)=>a.time-b.time);
+        } else points = points.map(p=>({time:Number(p.t),open:Number(p.o),high:Number(p.h),low:Number(p.l),close:Number(p.c)}));
+        const spotRes = await fetch("https://xaus.com/api/v1/spot?compact=1",{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(10000)});
+        const spot = spotRes.ok ? await spotRes.json() : null;
+        return json(res,200,{symbol,frame,points,price:spot&&spot.spot_usd_oz,updated_at:spot&&spot.updated_at,data_state:payload.data_state||spot&&spot.data_state||{status:"unknown"} ,source:"XAUS · XAU/USD"});
+      }
+      const headers = {"Accept":"application/json, text/javascript, */*; q=0.01","User-Agent":"Mozilla/5.0 NoraGoldChart/1.0","Origin":"https://www.tgju.org","Referer":"https://www.tgju.org/"};
+      const params = new URLSearchParams({lang:"fa",order_dir:"asc",draw:"2",start:"0",length:"5000",search:"",order_col:"",from:"",to:"",convert_to_ad:"1"});
+      for(let i=0;i<8;i++){params.set("columns["+i+"][data]",String(i));params.set("columns["+i+"][name]","");params.set("columns["+i+"][searchable]","true");params.set("columns["+i+"][orderable]","true");params.set("columns["+i+"][search][value]","");params.set("columns["+i+"][search][regex]","false");}
+      const upstream=await fetch("https://api.tgju.org/v1/market/indicator/summary-table-data/geram18?"+params.toString(),{headers,signal:AbortSignal.timeout(15000)});
+      if(!upstream.ok)throw Error("TGJU پاسخ "+upstream.status+" داد.");
+      const payload=await upstream.json(), rows=Array.isArray(payload.data)?payload.data:[];
+      const num=v=>Number(String(v??"").replace(/<[^>]*>/g,"").replace(/,/g,"").replace(/[^0-9.\-]/g,""));
+      const points=rows.map(row=>{const date=String(row[6]||"").replace(/<[^>]*>/g,"");const time=Math.floor(Date.parse(date)/1000);return {time,open:num(row[0]),low:num(row[1]),high:num(row[2]),close:num(row[3])};}).filter(x=>Number.isFinite(x.time)&&x.open>0&&x.low>0&&x.high>0&&x.close>0).sort((a,b)=>a.time-b.time);
+      if(!points.length)throw Error("تاریخچه معتبر از TGJU دریافت نشد.");
+      if(!["1D","1W","1M"].includes(frame))return json(res,200,{symbol,frame,points:[],price:points[points.length-1].close,source:"TGJU · داده تاریخی روزانه",data_state:{status:"daily_only",message:"TGJU در این اتصال تاریخچه روزانه ارائه می‌کند؛ کندل دقیقه‌ای/ساعتی موجود نیست."}});
+      let out=points;
+      if(frame!=="1D"){const buckets=new Map();for(const p of points){const d=new Date(p.time*1000),key=frame==="1W"?Math.floor((p.time/86400+4)/7):d.getUTCFullYear()*12+d.getUTCMonth();const b=buckets.get(key);if(!b)buckets.set(key,{time:p.time,open:p.open,high:p.high,low:p.low,close:p.close});else{b.high=Math.max(b.high,p.high);b.low=Math.min(b.low,p.low);b.close=p.close;b.time=Math.min(b.time,p.time)}}out=Array.from(buckets.values()).sort((a,b)=>a.time-b.time)}
+      return json(res,200,{symbol,frame,points:out,price:points[points.length-1].close,source:"TGJU · طلای ۱۸ عیار",data_state:{status:"daily_history"}});
+    } catch(e) { console.error("Chart market feed:",e.message); return json(res,502,{error:e.message,points:[],data_state:{status:"unavailable"}}); }
+  }
+
   // ----- ذخیره دائمی تحلیل‌های نمودار (بدون اطلاعات هویتی) -----
   if (p === "/api/chart/layouts") {
     res.setHeader("Cache-Control", "no-store");
