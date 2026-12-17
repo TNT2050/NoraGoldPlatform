@@ -99,6 +99,11 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
 
+  if (req.method === "GET" && (p === "/chart" || p === "/chart.html")) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
+    return fs.createReadStream(path.join(__dirname, "public", "chart.html")).pipe(res);
+  }
+
   if (req.method === "GET" && (p === "/" || p === "/index.html")) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     return fs.createReadStream(path.join(__dirname, "public", "index.html")).pipe(res);
@@ -132,6 +137,29 @@ const server = http.createServer(async (req, res) => {
         ageMs: Number.isFinite(age) ? Math.max(0, age) : null
       }
     });
+  }
+
+  // ----- ذخیره دائمی تحلیل‌های نمودار (بدون اطلاعات هویتی) -----
+  if (p === "/api/chart/layouts") {
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "GET") {
+      const client = String(url.searchParams.get("client") || "");
+      if (!/^[a-f0-9-]{16,64}$/i.test(client)) return json(res, 400, { error: "شناسه دستگاه نامعتبر است." });
+      return json(res, 200, { layouts: (db.chartLayouts && db.chartLayouts[client]) || [] });
+    }
+    if (req.method === "POST") {
+      const b = await readBody(req);
+      const client = String(b.client || ""), layouts = b.layouts;
+      if (!/^[a-f0-9-]{16,64}$/i.test(client)) return json(res, 400, { error: "شناسه دستگاه نامعتبر است." });
+      if (!Array.isArray(layouts) || layouts.length > 500) return json(res, 400, { error: "فهرست تحلیل‌ها نامعتبر است." });
+      const size = Buffer.byteLength(JSON.stringify(layouts), "utf8");
+      if (size > 900000) return json(res, 413, { error: "حجم تحلیل‌ها بیش از حد مجاز است." });
+      if (!db.chartLayouts) db.chartLayouts = {};
+      db.chartLayouts[client] = layouts;
+      persist();
+      return json(res, 200, { ok: true, count: layouts.length });
+    }
+    return json(res, 405, { error: "روش درخواست مجاز نیست." });
   }
 
   // ----- ورود با پیامک -----
