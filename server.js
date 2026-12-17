@@ -228,9 +228,9 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const client = String(b.client || ""), layouts = b.layouts;
       if (!/^[a-f0-9-]{16,64}$/i.test(client)) return json(res, 400, { error: "شناسه دستگاه نامعتبر است." });
-      if (!Array.isArray(layouts) || layouts.length > 500) return json(res, 400, { error: "فهرست تحلیل‌ها نامعتبر است." });
+      if (!Array.isArray(layouts)) return json(res, 400, { error: "فهرست تحلیل‌ها نامعتبر است." });
       const size = Buffer.byteLength(JSON.stringify(layouts), "utf8");
-      if (size > 900000) return json(res, 413, { error: "حجم تحلیل‌ها بیش از حد مجاز است." });
+      if (size > 8000000) return json(res, 413, { error: "حجم کل داده‌های ذخیره‌شده از سقف ۸ مگابایت بیشتر است." });
       if (!db.chartLayouts) db.chartLayouts = {};
       db.chartLayouts[client] = layouts;
       persist();
