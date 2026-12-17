@@ -195,7 +195,7 @@ const server = http.createServer(async (req, res) => {
           symbol,frame,points,price,updated_at:Date.now(),
           source:"XAUS · XAU/USD spot + OHLC",
           candle_source:bars.data_state?.source||"XAUS chart",
-          data_state:{status:state.status==="fresh"?"live":state.status==="stale"?"stale":"unavailable",
+          data_state:{status:state.status==="fresh"?"fresh":state.status==="stale"?"stale":"unavailable",
             message:state.status==="fresh"?"قیمت لحظه‌ای و کندل‌های واقعی XAU/USD دریافت شد.":"وضعیت قیمت لحظه‌ای: "+(state.status||"نامشخص"),
             as_of:state.as_of||null,age_seconds:state.age_seconds??null}
         });
