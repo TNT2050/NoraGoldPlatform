@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
 
   // ----- داده کندلی نمودار -----
   if (req.method === "GET" && p === "/api/chart/market") {
-    res.setHeader("Cache-Control", "public, max-age=30");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     const symbol = url.searchParams.get("symbol") || "XAUUSD";
     const frame = url.searchParams.get("frame") || "5m";
     const allowed = ["1m","3m","5m","15m","30m","45m","1h","2h","3h","4h","6h","8h","12h","1D","1W","1M"];
