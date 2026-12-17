@@ -149,31 +149,56 @@ const server = http.createServer(async (req, res) => {
       return json(res, 400, { error: "نماد یا تایم‌فریم نامعتبر است." });
     try {
       if (symbol === "XAUUSD") {
-        // Binance XAUUSDT perpetual: real exchange candles and last traded price.
-        // 45m and 3h are aggregated from native Binance intervals.
-        const native = {"45m":"15m","3h":"1h"};
-        const interval = native[frame] || ({"1D":"1d","1W":"1w","1M":"1M"}[frame] || frame);
-        const limit = 1000;
-        const kUrl = "https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval="+encodeURIComponent(interval)+"&limit="+limit;
-        const [kRes,pRes] = await Promise.all([
-          fetch(kUrl,{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(15000)}),
-          fetch("https://fapi.binance.com/fapi/v1/ticker/price?symbol=XAUUSDT",{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(10000)})
+        // XAUS chart API supplies real XAU/USD OHLC bars; spot endpoint supplies the current quote.
+        // Never synthesize candles from a single spot price.
+        const native = {
+          "1m":"1m","3m":"1m","5m":"5m","15m":"15m","30m":"30m",
+          "45m":"15m","1h":"1h","2h":"1h","3h":"1h","4h":"1h",
+          "6h":"1h","8h":"1h","12h":"1h","1D":"1d","1W":"1wk","1M":"1mo"
+        };
+        const interval = native[frame];
+        const range = interval === "1m" ? "1d"
+          : (interval === "5m" || interval === "15m") ? "5d"
+          : interval === "30m" ? "1mo"
+          : interval === "1h" ? "3mo" : "5y";
+        const [barsRes, spotRes] = await Promise.all([
+          fetch("https://xaus.com/api/v1/chart?symbol=xau&range="+range+"&interval="+interval,
+            {headers:{"Accept":"application/json"},signal:AbortSignal.timeout(15000)}),
+          fetch("https://xaus.com/api/v1/spot?compact=1",
+            {headers:{"Accept":"application/json"},signal:AbortSignal.timeout(10000)})
         ]);
-        if(!kRes.ok) throw Error("Binance Futures candles HTTP "+kRes.status+"؛ قرارداد XAUUSDT در این API در دسترس نیست.");
-        if(!pRes.ok) throw Error("Binance Futures price HTTP "+pRes.status);
-        const raw=await kRes.json(), ticker=await pRes.json();
-        if(!Array.isArray(raw)) throw Error("ساختار کندل‌های Binance معتبر نیست.");
-        let points=raw.map(k=>({time:Math.floor(Number(k[0])/1000),open:Number(k[1]),high:Number(k[2]),low:Number(k[3]),close:Number(k[4])}))
-          .filter(x=>[x.time,x.open,x.high,x.low,x.close].every(Number.isFinite)&&x.open>0&&x.high>0&&x.low>0&&x.close>0);
-        if(native[frame]){
-          const seconds=frame==="45m"?2700:10800, buckets=new Map();
-          for(const p of points){const t=Math.floor(p.time/seconds)*seconds,b=buckets.get(t);
-            if(!b)buckets.set(t,{time:t,open:p.open,high:p.high,low:p.low,close:p.close});
-            else{b.high=Math.max(b.high,p.high);b.low=Math.min(b.low,p.low);b.close=p.close;}
+        if (!barsRes.ok) throw Error("XAUS chart HTTP "+barsRes.status);
+        if (!spotRes.ok) throw Error("XAUS spot HTTP "+spotRes.status);
+        const bars = await barsRes.json(), spot = await spotRes.json();
+        if (!Array.isArray(bars.points) || !bars.points.length)
+          throw Error("XAUS کندل معتبر برای این بازه برنگرداند.");
+        let points = bars.points.map(k => ({
+          time:Number(k.t), open:Number(k.o), high:Number(k.h), low:Number(k.l), close:Number(k.c)
+        })).filter(x => [x.time,x.open,x.high,x.low,x.close].every(Number.isFinite)
+          && x.time>0 && x.open>0 && x.high>0 && x.low>0 && x.close>0)
+          .sort((a,b)=>a.time-b.time);
+        if (["3m","45m","2h","3h","4h","6h","8h","12h"].includes(frame)) {
+          const seconds = frame==="3m" ? 180 : frame==="45m" ? 2700 : Number(frame.replace("h",""))*3600;
+          const buckets = new Map();
+          for (const p of points) {
+            const t=Math.floor(p.time/seconds)*seconds, b=buckets.get(t);
+            if (!b) buckets.set(t,{time:t,open:p.open,high:p.high,low:p.low,close:p.close});
+            else { b.high=Math.max(b.high,p.high); b.low=Math.min(b.low,p.low); b.close=p.close; }
           }
           points=Array.from(buckets.values()).sort((a,b)=>a.time-b.time);
         }
-        return json(res,200,{symbol,frame,points,price:Number(ticker.price),updated_at:Date.now(),source:"Binance Futures · XAUUSDT",data_state:{status:"live",message:"قیمت و کندل از بازار فیوچرز بایننس دریافت شد."}});
+        if (!points.length) throw Error("پس از اعتبارسنجی، کندل قابل نمایش باقی نماند.");
+        const price=Number(spot.spot_usd_oz);
+        if (!(price>0)) throw Error("قیمت لحظه‌ای XAUS معتبر نیست.");
+        const state=spot.data_state||{};
+        return json(res,200,{
+          symbol,frame,points,price,updated_at:Date.now(),
+          source:"XAUS · XAU/USD spot + OHLC",
+          candle_source:bars.data_state?.source||"XAUS chart",
+          data_state:{status:state.status==="fresh"?"live":state.status==="stale"?"stale":"unavailable",
+            message:state.status==="fresh"?"قیمت لحظه‌ای و کندل‌های واقعی XAU/USD دریافت شد.":"وضعیت قیمت لحظه‌ای: "+(state.status||"نامشخص"),
+            as_of:state.as_of||null,age_seconds:state.age_seconds??null}
+        });
       }
       const headers = {"Accept":"application/json, text/javascript, */*; q=0.01","User-Agent":"Mozilla/5.0 NoraGoldChart/1.0","Origin":"https://www.tgju.org","Referer":"https://www.tgju.org/"};
       const params = new URLSearchParams({lang:"fa",order_dir:"asc",draw:"2",start:"0",length:"5000",search:"",order_col:"",from:"",to:"",convert_to_ad:"1"});
